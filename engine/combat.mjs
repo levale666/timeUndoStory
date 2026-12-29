@@ -203,7 +203,7 @@ export function resolve(w,u){
   if(arm.mode==='heal'){heal(w,u,v,Math.round(7*(1+.22*bonus(u,'remedy'))));return}
   if(arm.mode==='shot'&&dist(u,v)<=(arm.cat==='thrown'?46:REACH))return
   const secondary=arm.mode==='melee'&&u.gear.ranged
-  const damage=arm.damage*(a.weak?.72:1)*(secondary?.68:1)
+  const damage=arm.damage*(u.dmgScale||1)*(a.weak?.72:1)*(secondary?.68:1)
   if(arm.ranged){
     const duration=Math.max(3,Math.round(dist(u,v)*HZ/(arm.magic?650:880)))
     w.shots.push({source:u.id,v:v.id,x:u.x,y:u.y,damage,arm,ordinal:a.ordinal,at:w.tick,end:w.tick+duration})

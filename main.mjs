@@ -20,8 +20,8 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.7'
-const sandboxKey='sandbox_0.1.3.7'
+const version='0.1.3.8'
+const sandboxKey='sandbox_0.1.3.8'
 const stamp=ticks=>clock(ticks)+(getLang()==='ru'?',':'.')+Math.floor(ticks%HZ*10/HZ)
 let scene=null,w,saveDB,campaign,sandbox=null,story,selectedChapter='ch1',choice=0,mode='loading',resumeMode='',accept
 let pressed=new Set(),input={},mouse=null,stick=null,touchAtk=false,queuedUntil=0
@@ -51,7 +51,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=['0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -86,7 +86,7 @@ async function loadCampaign(){
 }
 async function loadSandbox(){
   if(!saveDB)return emptySandbox()
-  const keys=[sandboxKey,'sandbox_0.1.3.6']
+  const keys=[sandboxKey,'sandbox_0.1.3.7','sandbox_0.1.3.6']
   return new Promise(resolve=>{
     function read(idx){
       try{
@@ -165,7 +165,7 @@ function openSandboxLevel(level,forceFresh=false){
   rescueHint=null
   pendingBranch=null
   const lv=sandbox.levels[level]
-  if(forceFresh||!lv?.story||lv.story.won){
+  if(forceFresh||!lv?.story||lv.story.won||!options(lv.story).length){
     story=createSandboxStory(sandbox,level,forceFresh)
     persistSandbox()
   }else{
@@ -464,7 +464,7 @@ function menu(){
   const maxInChapter=isSb?rosterList.length:ch.heroes.length
   const nextId=!isSb&&ch.next.length===1?ch.next[0]:null
   const hasFork=!isSb&&ch.next.length>1
-  const endHeading=story.won?(isSb||ch.next.length?t('victory'):t('campaignVictory')):t('villageFell')
+  const endHeading=story.won?(isSb||ch.next.length?t('victory'):t('campaignVictory')):(isSb?tSb('squadFell'):t('villageFell'))
   const chTag=isSb?tSb('levelTag',{n:story.sandboxLevel}):(t('chapterLabel',{n:ch.code})+' · '+tChapterTitle(ch.id))
   const title=ended?endHeading:(story.layer?chTag+' · '+t('layer',{n:story.layer+1}):chTag)
   text('#subtitle',title)
@@ -473,7 +473,8 @@ function menu(){
   rb.setAttribute('title',t('heroesCountHint'))
   show('#rosterBtn',!isSb)
   $('#menu').dataset.size=openCount>8?'huge':openCount>4?'many':openCount===4?'four':'three'
-  show('#bio',!ended)
+  show('#bio',!ended||isSb&&!story.won)
+  if(ended&&isSb&&!story.won)text('#bio',tSb('defeatRewindHint'))
   panel.replaceChildren()
   const order=partyOrder(story)
   const prevUnl=Array.isArray(story.previousUnlocked)?story.previousUnlocked:rosterList.map((_,k)=>k<(story.previousPool??story.pool??3))
@@ -513,7 +514,7 @@ function menu(){
     text('#enterLabel',isSb?tSb('backToHub'):hasFork?t('choosePath'):nextId?t('nextChapter'):t('chaptersBtn'))
     text('#replayBtn',t('replayChapter'))
   }else if(ended){
-    text('#enterLabel',t('restartChapter'))
+    text('#enterLabel',isSb?tSb('retryLevel'):t('restartChapter'))
   }else{
     const preferred=rescueHint?.rescuers?.find(id=>picks.includes(id))
     mark(preferred??order.find(id=>picks.includes(id))??order[0],false)

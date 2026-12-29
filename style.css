@@ -574,6 +574,12 @@ h2{text-transform:uppercase;letter-spacing:.06em;color:var(--light);font-size:cl
 .sb-ins-meta{flex:1;min-width:200px}
 .sb-ins-meta h3{margin:0;font-size:clamp(22px,2.6vh,28px);color:#ffedc2}
 .sb-ins-sub{font-size:15.5px;color:#d8c199;margin-top:4px}
+.sb-xp-row{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:13px;color:#e8d3ab}
+.sb-xp-bar{flex:1;max-width:260px;height:8px;background:#1b1713;border:1px solid #6b5435}
+.sb-xp-bar i{display:block;height:100%;background:linear-gradient(90deg,#d89d38,#ffe287)}
+.sb-skills-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;background:#131419;border:1px solid #4f3f28}
+.sb-skill-chip{padding:3px 10px;font-size:13px;color:#ffeab8;background:#261d12;border:1px solid #a88249}
+.sb-res-loot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px solid #356b50;font-size:14.5px;color:#fff2c7}
 
 .sb-stat-tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
 .sb-stat-box{padding:8px 10px;background:#14151a;border:1px solid #59462d;display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px}

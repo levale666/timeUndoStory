@@ -85,9 +85,9 @@ export function rollShop(sb){
 
 export function emptySandbox(seed=Math.floor(Math.random()*4294967296)){
   let s=seed>>>0||12345
-  const h0=createSandboxHero('soldier',1,s=nextSeed(s),1)
-  const h1=createSandboxHero('ranger',1,s=nextSeed(s),1)
-  const h2=createSandboxHero('neophyte',1,s=nextSeed(s),1)
+  const h0=createSandboxHero('soldier',1,s=nextSeed(s),1);h0.portrait=0
+  const h1=createSandboxHero('ranger',1,s=nextSeed(s),1);h1.portrait=2
+  const h2=createSandboxHero('neophyte',1,s=nextSeed(s),1);h2.portrait=5
   const sb={
     seed:s,
     gold:120,

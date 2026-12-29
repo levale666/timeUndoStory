@@ -302,7 +302,15 @@ export const LOCALES={
       resultRecruit:' · Rescued free hero: {name} ({cls}, Lv. {level})!',
       levelTag:'Sandbox · Lv. {n}',
       backToHub:'Sandbox Camp',
-      deployWarn:'Select at least one hero'
+      deployWarn:'Select at least one hero',
+      squadFell:'Squad Fell',
+      retryLevel:'Retry Level',
+      defeatRewindHint:'Mission failed — time rewinds on retry. XP, skills, gold, and picked-up drops lock in upon victory.',
+      xpLabel:'XP: {cur} / {need}',
+      skillsLabel:'Learned Skills',
+      noSkills:'No skills learned yet (gained on level-up during battle)',
+      openStash:'Open Stash →',
+      extractedList:'Extracted to Stash: {list}'
     },
     skills:{
       power:['Heavy Blow',v=>`Melee damage +${v}`],
@@ -614,7 +622,15 @@ export const LOCALES={
       resultRecruit:' · Присоединился герой: {name} ({cls}, Ур. {level})!',
       levelTag:'Песочница · Ур. {n}',
       backToHub:'В лагерь песочницы',
-      deployWarn:'Выберите хотя бы одного героя'
+      deployWarn:'Выберите хотя бы одного героя',
+      squadFell:'Отряд пал',
+      retryLevel:'Повторить уровень',
+      defeatRewindHint:'Миссия не пройдена — при повторе время откатывается. Опыт, навыки, золото и подобранный лут закрепляются после победы.',
+      xpLabel:'Опыт: {cur} / {need}',
+      skillsLabel:'Изученные навыки',
+      noSkills:'Навыки ещё не изучены (выбираются при повышении уровня в бою)',
+      openStash:'Открыть склад →',
+      extractedList:'Вынесено на Склад: {list}'
     },
     skills:{
       power:['Сила удара',v=>`Урон в ближнем бою +${v}`],

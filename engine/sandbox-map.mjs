@@ -134,17 +134,27 @@ function buildProceduralLayout(W,H,theme,seed,random){
     [[padX,Math.round(H*.52)],[W-padX,Math.round(H*.48)]]
   ]
   const [heroSpawn,camp]=corners[orient]
-  const mid1=[Math.round(heroSpawn[0]*.65+camp[0]*.35+(random()-.5)*W*.18),Math.round(heroSpawn[1]*.65+camp[1]*.35+(random()-.5)*H*.18)]
-  const mid2=[Math.round(heroSpawn[0]*.35+camp[0]*.65+(random()-.5)*W*.18),Math.round(heroSpawn[1]*.35+camp[1]*.65+(random()-.5)*H*.18)]
-  const flankA=[clamp(Math.round(W*(.25+random()*.5)),padX,W-padX),clamp(Math.round(H*(.18+random()*.22)),padY,H-padY)]
-  const flankB=[clamp(Math.round(W*(.25+random()*.5)),padX,W-padX),clamp(Math.round(H*(.62+random()*.22)),padY,H-padY)]
+  const mid1=[Math.round(heroSpawn[0]*.66+camp[0]*.34+(random()-.5)*W*.14),Math.round(heroSpawn[1]*.66+camp[1]*.34+(random()-.5)*H*.14)]
+  const mid2=[Math.round(heroSpawn[0]*.34+camp[0]*.66+(random()-.5)*W*.14),Math.round(heroSpawn[1]*.34+camp[1]*.66+(random()-.5)*H*.14)]
+  const flankA=[clamp(Math.round(W*(.30+random()*.42)),padX,W-padX),clamp(Math.round(H*(.16+random()*.16)),padY,H-padY)]
+  const flankB=[clamp(Math.round(W*(.30+random()*.42)),padX,W-padX),clamp(Math.round(H*(.68+random()*.16)),padY,H-padY)]
   const trails=[
     [isCrypt?165:148,[heroSpawn,mid1,mid2,camp]],
     [isCrypt?120:86,[heroSpawn,flankA,camp]],
     [isCrypt?115:82,[heroSpawn,flankB,camp]],
     [68,[flankA,mid1,flankB]]
   ]
-  const chambers=[mid1,mid2,flankA,flankB,camp]
+  // Build well-separated group anchor points across the map so enemies never clump into 6-mob deathballs!
+  const rawSpots=[flankA,flankB,mid2,camp,mid1,
+    [clamp(Math.round((flankA[0]+camp[0])/2),padX,W-padX),clamp(Math.round((flankA[1]+camp[1])/2),padY,H-padY)],
+    [clamp(Math.round((flankB[0]+camp[0])/2),padX,W-padX),clamp(Math.round((flankB[1]+camp[1])/2),padY,H-padY)]]
+  const chambers=[]
+  for(const pt of rawSpots){
+    if(dist({x:pt[0],y:pt[1]},{x:heroSpawn[0],y:heroSpawn[1]})<460)continue
+    if(chambers.some(c=>dist({x:c[0],y:c[1]},{x:pt[0],y:pt[1]})<430))continue
+    chambers.push(pt)
+  }
+  if(!chambers.length)chambers.push(camp)
   const clearZones=[[heroSpawn[0],heroSpawn[1],310],[camp[0],camp[1],380],...chambers.map(([x,y])=>[x,y,250])]
   const props=[]
   const fits=(x,y,r)=>!props.some(p=>Math.abs(p.x-x)<p.rx+r&&Math.abs(p.y-y)<p.ry+r*ISO&&
@@ -237,7 +247,7 @@ function rollEnemySkills(role,kind,level,random){
 }
 
 // Equip humanoid monsters with 5-slot armor pieces & a tiered sandbox weapon so they can drop real loot!
-function buildEnemyLoadout(kind,role,tier,isBoss,random){
+function buildEnemyLoadout(kind,role,tier,isBoss,level,random){
   const humanoid=HUMANOID_KINDS.has(kind)
   let weaponKey='club',weight='leather'
   if(kind===13){weaponKey='fangs'}
@@ -280,10 +290,10 @@ export function buildSandboxMap(level=1,seed=Math.floor(Math.random()*4294967296
 
   // Map size grows smoothly with difficulty level (+25% for hardcore!)
   const grow=Math.min(1,(level-1)/11)
-  let W=Math.round((2304+grow*(6912-2304))/128)*128
-  let H=Math.round((1536+grow*(4608-1536))/128)*128
+  let W=Math.round((2816+grow*(7168-2816))/128)*128
+  let H=Math.round((1920+grow*(4864-1920))/128)*128
   if(archetype==='hardcore'){W=Math.min(7680,Math.round(W*1.25/128)*128);H=Math.min(5120,Math.round(H*1.25/128)*128)}
-  if(archetype==='boss'){W=Math.max(2560,Math.round(W*.86/128)*128);H=Math.max(1792,Math.round(H*.86/128)*128)}
+  if(archetype==='boss'){W=Math.max(2816,Math.round(W*.86/128)*128);H=Math.max(1920,Math.round(H*.86/128)*128)}
 
   // Theme variety
   let theme
@@ -297,7 +307,7 @@ export function buildSandboxMap(level=1,seed=Math.floor(Math.random()*4294967296
   const cover=[]
   useMap({layout,cover})
 
-  // Decide enemy pool by theme & level
+  // Decide enemy pool by theme & level (full enemy stats — no nerf!)
   const poolFor=(isBoss)=>{
     if(isBoss)return level>=6?[18,14,17,6]:level>=3?[14,17,6,18]:[6,17,14]
     if(theme==='crypt'||theme==='labyrinth')return level>=4?[12,15,19,18,14]:[12,15,19,16]
@@ -311,11 +321,11 @@ export function buildSandboxMap(level=1,seed=Math.floor(Math.random()*4294967296
   const addJob=(kind,pt,eLevel,group,isBoss=false,extra={})=>{
     const role=isBoss?'boss':(roleNames[kind]||'fighter')
     const tier=clamp(lootTier+(isBoss?1:0),1,9)
-    const {weaponKey,gear,armorPieces,humanoid}=buildEnemyLoadout(kind,role,tier,isBoss,random)
-    const basePt=ground(pt[0]+(random()*2-1)*42,pt[1]+(random()*2-1)*42)
+    const {weaponKey,gear,armorPieces,humanoid}=buildEnemyLoadout(kind,role,tier,isBoss,level,random)
+    const basePt=ground(pt[0]+(random()*2-1)*55,pt[1]+(random()*2-1)*45)
     const points=[basePt]
     if(!isBoss&&random()<.55){
-      points.push(ground(basePt.x+(random()*2-1)*210,basePt.y+(random()*2-1)*145))
+      points.push(ground(basePt.x+(random()*2-1)*190,basePt.y+(random()*2-1)*135))
     }
     jobs.push({
       key:weaponKey,role,kind,gear,armorPieces,humanoid,
@@ -328,12 +338,12 @@ export function buildSandboxMap(level=1,seed=Math.floor(Math.random()*4294967296
     })
   }
 
-  // Enemy counts & composition by archetype!
-  let baseCount=Math.min(30,Math.round(6+level*1.9))
+  // Reasonable starting enemy count (5 on Lv.1, 7 on Lv.2...) spread across separated posts!
+  let baseCount=Math.min(30,Math.round(3.5+level*1.8))
   let bossCount=level>=3?1:0
   let levelShift=0
-  if(archetype==='swarm'){baseCount=Math.min(36,Math.round(baseCount*1.65));bossCount=0;levelShift=-1}
-  else if(archetype==='boss'){baseCount=Math.max(2,Math.round(baseCount*.35));bossCount=Math.min(4,1+Math.floor(level/3));levelShift=0}
+  if(archetype==='swarm'){baseCount=Math.min(36,Math.round(baseCount*1.6));bossCount=0;levelShift=-1}
+  else if(archetype==='boss'){baseCount=Math.max(2,Math.round(baseCount*.4));bossCount=Math.min(4,1+Math.floor(level/3));levelShift=0}
   else if(archetype==='xp'){baseCount=Math.min(32,Math.round(baseCount*1.25));bossCount=level>=4?1:0}
   else if(archetype==='hardcore'){baseCount=Math.min(36,Math.round(baseCount*1.35));bossCount=Math.min(4,1+Math.floor(level/2));levelShift=1}
 
@@ -341,12 +351,12 @@ export function buildSandboxMap(level=1,seed=Math.floor(Math.random()*4294967296
   const usableChambers=spawnPoints.filter(p=>dist({x:p[0],y:p[1]},{x:layout.heroSpawn[0],y:layout.heroSpawn[1]})>460)
   const spots=usableChambers.length?usableChambers:[layout.camp]
 
-  // Place regular squads across chambers
+  // Place regular squads evenly across separated spots (never dumping 6 mobs onto one spot!)
   const regPool=poolFor(false)
   for(let i=0;i<baseCount;i++){
     const spot=spots[i%spots.length]
     const kind=regPool[Math.floor(random()*regPool.length)]
-    const eLvl=Math.max(1,level+levelShift+(random()<.3?1:0))
+    const eLvl=Math.max(1,level+levelShift+(random()<.28?1:0))
     addJob(kind,spot,eLvl,1+(i%spots.length),false)
   }
   // Place bosses in camp / deep dead-end chambers!

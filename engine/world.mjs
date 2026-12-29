@@ -67,9 +67,14 @@ function unit(id,kind,x,y,loadout,carry=null,heroDesc=null) {
 function raider(job,n,rosterLen=ROSTER.length) {
   const u=onDuty(unit(rosterLen+n,job.kind,0,0,job.gear,{level:job.level||1,skills:job.skills||{}},null),job,n)
   if(job.armorPieces)u.armorPieces=job.armorPieces
+  if(job.dmgScale)u.dmgScale=job.dmgScale
+  if(job.hpScale){
+    u.type={...u.type,hp:Math.max(28,Math.round(u.type.hp*job.hpScale))}
+    u.hp=u.type.hp
+  }
   if(job.boss){
     u.boss=true
-    u.type={...u.type,hp:Math.round(u.type.hp*1.9),size:+(u.type.size*1.16).toFixed(2)}
+    u.type={...u.type,hp:job.hpScale?u.type.hp:Math.round(u.type.hp*1.9),size:+(u.type.size*1.16).toFixed(2)}
     u.hp=u.type.hp
   }
   const title={wander:'Бродяга',ambush:'Разведчик',patrol:'Патрульный',hunter:'Охотник',

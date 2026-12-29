@@ -6,7 +6,8 @@ import {BASE_CLASSES,SUBCLASSES,ARMOR_SLOTS,TIER_ROMAN,PROMOTE_LEVEL,SANDBOX_WEA
 import {heroPortraitIndex,ensureSandboxLevel,hireFromTavern,buyFromShop,sellStashItem,equipStashItem,unequipHeroSlot,toggleHeroDeploy,promoteSandboxHero,rollTavern,rollShop} from './sandbox.mjs'
 import {itemTile} from './gear.mjs'
 import {effects} from './effects.mjs'
-import {getLang,t,tSb} from './i18n.mjs'
+import {getLang,t,tSb,tSkill} from './i18n.mjs'
+import {xpNeeded} from './heroes.mjs'
 
 const $=s=>document.querySelector(s)
 const esc=s=>String(s??'').replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]))
@@ -146,6 +147,16 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
         text+=tSb('resultRecruit',{name:rName,cls:rCls,level:r.recruited.level})
       }
       resEl.innerHTML=`<strong>${esc(head)}</strong><span>${esc(text)}</span>`
+      if(r.loot?.length){
+        const listStr=r.loot.map(it=>`${itemName(it)} (${tSb('tierLabel',{t:TIER_ROMAN[it.tier||1]})})`).join(', ')
+        const lootRow=document.createElement('div');lootRow.className='sb-res-loot'
+        const sp=document.createElement('span');sp.textContent=tSb('extractedList',{list:listStr})
+        const btn=document.createElement('button');btn.type='button';btn.className='sb-btn'
+        btn.textContent=tSb('openStash')
+        btn.onclick=()=>{click();tab='stash';render()}
+        lootRow.append(sp,btn)
+        resEl.append(lootRow)
+      }
       wrap.append(resEl)
     }
 
@@ -273,9 +284,12 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
       const hastePct=Math.round(st.hasteMod*100)
       const hName=lang==='ru'?cur.names.ru:cur.names.en
 
+      const needXp=xpNeeded(cur.level),curXp=Math.floor(cur.xp||0)
       const head=document.createElement('div');head.className='sb-ins-head'
       head.innerHTML=`<div class="sb-port lg" style="${sandboxPortraitStyle(heroPortraitIndex(cur))}"></div>`+
-        `<div class="sb-ins-meta"><h3>${esc(hName)}</h3><div class="sb-ins-sub">${esc(heroClassLabel(cur))} · ${esc(t('levelShort',{n:cur.level}))}</div></div>`
+        `<div class="sb-ins-meta"><h3>${esc(hName)}</h3><div class="sb-ins-sub">${esc(heroClassLabel(cur))} · ${esc(t('levelShort',{n:cur.level}))}</div>`+
+        `<div class="sb-xp-row"><span>${esc(tSb('xpLabel',{cur:curXp,need:needXp}))}</span><div class="sb-xp-bar"><i style="width:${Math.min(100,Math.round(curXp*100/needXp))}%"></i></div></div>`+
+        `</div>`
       if(cur.level>=PROMOTE_LEVEL&&!cur.subclass){
         const promBtn=document.createElement('button')
         promBtn.type='button';promBtn.className='primary sb-go-btn'
@@ -284,6 +298,20 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
         head.append(promBtn)
       }
       ins.append(head)
+
+      // Learned skills display
+      const skillEntries=Object.entries(cur.skills||{}).filter(([,r])=>r>0)
+      const skBox=document.createElement('div');skBox.className='sb-skills-box'
+      if(skillEntries.length){
+        skBox.innerHTML=`<span class="sb-slot-lbl">${esc(tSb('skillsLabel'))}:</span>`+
+          skillEntries.map(([k,rank])=>{
+            const [sTitle,sEff]=tSkill(k,rank)
+            return `<span class="sb-skill-chip" title="${esc(sEff)}">${esc(sTitle)} · ${rank}</span>`
+          }).join('')
+      }else{
+        skBox.innerHTML=`<span class="sb-hidden-hint">${esc(tSb('noSkills'))}</span>`
+      }
+      ins.append(skBox)
 
       // 6 Clear Stat Tiles (100% localized!)
       const tiles=document.createElement('div');tiles.className='sb-stat-tiles'

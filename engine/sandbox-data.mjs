@@ -380,13 +380,16 @@ const FIRST_EN=['Alaric','Bram','Corin','Darian','Edric','Faelan','Garrick','Hal
 const LAST_EN=['Ashford','Blackwood','Crowley','Dunmore','Elder','Falk','Grimshaw','Hawthorne','Ironwood','Kestrel','Locke','Mercer','North','Oakhart','Pyke','Ravens','Stone','Thorn','Vane','Winter']
 const FIRST_RU=['Аларик','Брам','Корин','Дариан','Эдрик','Фаэлан','Гаррик','Хальдор','Ивор','Йорен','Каэль','Леорик','Марек','Нолан','Орин','Перрин','Рован','Сорен','Торин','Вэнс',
   'Аэлира','Брин','Кора','Далия','Элара','Фрейя','Гвен','Хелена','Изольда','Йора','Кира','Лира','Мира','Надя','Орла','Петра','Рея','Сера','Талия','Веспер']
-const LAST_RU=['Пепельный','Чернолес','Воронов','Дунмор','Старший','Фальк','Мрачный','Терновник','Железнодуб','Сокол','Локк','Мерсер','Северный','Дубосерд','Пайк','Вран','Каменный','Шип','Вэйн','Зимний']
+const LAST_RU_M=['Пепельный','Чернолес','Воронов','Дунмор','Старший','Фальк','Мрачный','Терновник','Железнодуб','Сокол','Локк','Мерсер','Северный','Дубосерд','Пайк','Вран','Каменный','Шип','Вэйн','Зимний']
+const LAST_RU_F=['Пепельная','Чернолес','Воронова','Дунмор','Старшая','Фальк','Мрачная','Терновник','Железнодуб','Сокол','Локк','Мерсер','Северная','Дубосерд','Пайк','Вран','Каменная','Шип','Вэйн','Зимняя']
 
 export function generateHeroName(seed,lang='en'){
   const n=(seed>>>0)
   const fIdx=n%FIRST_EN.length
+  const female=fIdx>=20
   const lIdx=((Math.imul(n,1664525)+1013904223)>>>0)%LAST_EN.length
-  return lang==='ru'?`${FIRST_RU[fIdx]} ${LAST_RU[lIdx]}`:`${FIRST_EN[fIdx]} ${LAST_EN[lIdx]}`
+  if(lang==='ru')return `${FIRST_RU[fIdx]} ${(female?LAST_RU_F:LAST_RU_M)[lIdx]}`
+  return `${FIRST_EN[fIdx]} ${LAST_EN[lIdx]}`
 }
 export function generateHeroNamePair(seed){
   return {en:generateHeroName(seed,'en'),ru:generateHeroName(seed,'ru')}
