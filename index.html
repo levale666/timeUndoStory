@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Time Undo Story</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#090d11">
+  <meta name="description" content="Изометрическая ролевая игра. Восемь героев, двадцать гоблинов и один бой, который можно изменить.">
+  <link rel="icon" href="assets/mark.svg">
+  <link rel="preload" href="assets/village.webp" as="image">
+  <link rel="preload" href="assets/heroes.webp" as="image">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg aria-hidden="true" class="library" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <linearGradient id="metal" x1="0" x2=".33" y2="1">
+    <stop stop-color="#fff1be"/><stop offset=".41" stop-color="#d3ab6a"/><stop offset=".66" stop-color="#956433"/><stop offset=".95" stop-color="#eac484"/>
+  </linearGradient>
+  <symbol id="time" viewBox="0 0 64 64">
+    <g stroke="currentColor" fill="none">
+      <circle cx="32" cy="32" r="26" stroke-width=".9"/>
+      <path d="M32 1 61 32 32 63 3 32Z" stroke-width=".9"/>
+      <path d="M12 24Q15 14 24 12M40 12Q50 16 52 24M52 40Q49 50 40 52M24 52Q14 49 12 40" stroke-width="1.5"/>
+      <path d="M19 15H45M19 49H45M22 17C22 28 29 28 31 32Q21 39 22 47M42 17C42 28 35 28 33 32Q43 39 42 47" stroke-width="2.25"/>
+    </g>
+    <path fill="currentColor" d="M25 21H39Q36 26 32 29Q27 26 25 21M24 46L32 39 40 46ZM32 0L35 6 32 10 29 6ZM32 54L35 58 32 64 29 58ZM0 32L6 29 10 32 6 35ZM54 32L58 29 64 32 58 35Z"/>
+  </symbol>
+  <symbol id="weapon0" viewBox="0 0 48 48">
+    <path d="M7 38Q14 33 23 19L30 8 37 4 44 10 39 19 28 26Q16 33 11 41L10 44 4 39Z" fill="#ab783a" fill-opacity=".42"/>
+    <path d="M7 38Q14 33 23 19L30 8 37 4 44 10 39 19 28 26Q16 33 11 41L10 44 4 39ZM22 19L29 26M26 14L34 22M30 8L40 18M14 29L19 34M12 32L16 36M9 35L14 39M34 9L37 8M26 22L35 13M20 25L23 26" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" fill="none"/>
+  </symbol>
+  <symbol id="weapon1" viewBox="0 0 48 48">
+    <g stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M14 9Q22 14 25 29M15 10Q33 10 39 22M13 11L9 7Q3 4 5 11L10 14ZM11 14C15 20 11 31 4 37M9 14C12 24 6 26 5 27M6 35L3 42M7 34L8 40"/>
+      <path d="M25 29Q31 20 40 21L43 25Q41 36 27 37Z" fill="#9a693c" fill-opacity=".55"/>
+      <path d="M27 29Q32 36 42 25M28 25C28 16 37 17 38 22M13 8L9 13"/>
+    </g>
+  </symbol>
+  <symbol id="weapon2" viewBox="0 0 48 48">
+    <g stroke="currentColor" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M5 42L26 18 31 22 8 45ZM25 19L24 10 29 5 29 14 35 19 43 18 39 23 29 22ZM19 27L24 31M16 30L21 34M11 35L15 39"/>
+      <path d="M34 9L43 4 40 13 34 15Z" fill="#ab783a"/>
+      <path d="M11 6V18M5 12H17M37 32V40M33 36H41" stroke-width="1.6"/>
+    </g>
+  </symbol>
+  <symbol id="weapon7" viewBox="0 0 48 48">
+    <path d="M18 15Q10 2 24 2Q38 2 30 15L43 10L45 17L29 22L36 44L28 46L24 31L20 46L12 44L19 22L3 17L5 10ZM16 18L29 24M32 18L19 24" stroke="currentColor" stroke-width="2" fill="none"/>
+  </symbol>
+  <symbol id="weapon9" viewBox="0 0 48 48">
+    <path d="M3 10Q38 10 38 45L3 10ZM6 7Q42 6 41 42M6 42L42 6M32 8L42 6L40 16" stroke="currentColor" stroke-width="2" fill="none"/>
+  </symbol>
+  <symbol id="weapon10" viewBox="0 0 48 48">
+    <path d="M24 2L43 9L40 30L24 45L8 30L5 9ZM24 9V37M12 18H36" stroke="currentColor" stroke-width="2" fill="none"/>
+  </symbol>
+  <symbol id="weapon11" viewBox="0 0 48 48">
+    <path d="M4 44L19 29L45 3L22 31M6 21L27 42M9 26C-1 39 14 49 24 37" stroke="currentColor" stroke-width="2" fill="none"/>
+  </symbol>
+  <symbol id="swords" viewBox="0 0 32 32">
+    <g fill="currentColor">
+      <path id="blade" d="M2 2L8 4 22 20 20 22 4 8ZM16 24L24 16 26 18 23 21 28 25 30 25 30 28 28 30 25 30 25 28 21 23 18 26Z"/>
+      <use href="#blade" transform="translate(32 0) scale(-1 1)"/>
+    </g>
+  </symbol>
+  <symbol id="audio" viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z" fill="currentColor"/><path d="M15 8Q19 12 15 16M18 5Q25 12 18 19" stroke="currentColor" stroke-width="1.7" fill="none"/></symbol>
+  <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z" fill="currentColor"/><path d="M15 9L21 15M21 9L15 15" stroke="currentColor" stroke-width="1.8"/></symbol>
+  <symbol id="maximize" viewBox="0 0 24 24"><path d="M4 10V4H10M14 4H20V10M20 14V20H14M10 20H4V14" fill="none" stroke="currentColor" stroke-width="1.9"/></symbol>
+  <symbol id="minimize" viewBox="0 0 24 24"><path d="M4 10H10V4M14 4V10H20M20 14H14V20M10 20V14H4" fill="none" stroke="currentColor" stroke-width="1.9"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path fill="currentColor" d="M6 4H10V20H6ZM14 4H18V20H14Z"/></symbol>
+  <symbol id="broken" viewBox="0 0 32 32"><path d="M10 27V23Q4 21 4 14C4 -1 28 -1 28 14Q28 21 22 23V27H19V24H17V28H15V24H13V27Z M8 13Q7 20 14 17V15ZM24 13L18 15V17Q25 20 24 13ZM16 17L14 21H18Z" fill-rule="evenodd" fill="currentColor"/></symbol>
+  <symbol id="corner" viewBox="0 0 60 60">
+    <g fill="url(#metal)">
+      <path d="M1 59V1H59L41 4H4V41Z"/>
+      <path d="M6 6H39L24 8 18 12 12 12 11 18 8 24 6 39Z"/>
+      <path d="M9 30Q14 21 13 14Q22 15 30 9L24 16 17 17 16 24Z"/>
+      <path d="M14 14L22 19 26 26 19 22ZM1 1L7 4 4 7Z"/>
+    </g>
+  </symbol>
+ </defs>
+</svg>
+<main id="game">
+  <canvas id="field" hidden></canvas>
+  <div id="hurt" hidden></div>
+  <section id="menu" aria-label="Выбор героя">
+    <div class="land"></div>
+    <div id="sparks" aria-hidden="true"></div>
+    <header>
+      <div class="crest ornament"><svg><use href="#time"/></svg></div>
+      <h1 aria-label="Time Undo Story"><span>T<span>ime</span></span> <span>U<span>ndo</span></span> <span>S<span>tory</span></span></h1>
+      <div id="subtitle" class="ornament">Выберите героя</div>
+    </header>
+    <div id="party"></div>
+    <div id="bio"></div>
+    <div class="actions">
+      <button id="fight" class="primary"><svg><use href="#swords"/></svg><span id="enterLabel">В бой</span></button>
+    </div>
+    <small>v0.1.2.4</small>
+    <button id="reset" hidden>Новая история</button>
+  </section>
+  <div id="hud" hidden>
+    <div class="identity">
+      <div class="avatar"></div>
+      <div class="gauges">
+        <div class="name"></div>
+        <div id="xp"><i></i></div>
+        <div class="gauge life"><i></i><b></b></div>
+        <div class="gauge energy"><i></i><b></b></div>
+        <div class="gauge readiness"><i></i></div>
+        <canvas id="gear" width="304" height="76"></canvas>
+      </div>
+    </div>
+    <div class="chronicle">
+      <div class="layer"><svg><use href="#time"/></svg><span></span></div>
+      <div class="stats"><time></time><i></i><svg><use href="#swords"/></svg><span></span></div>
+    </div>
+    <button id="map" aria-label="Карта местности" aria-expanded="false"><canvas></canvas></button>
+    <div id="target" hidden><span></span><div class="gauge life"><i></i></div></div>
+    <button id="pain" hidden><kbd>Q</kbd><svg><use href="#weapon11"/></svg><span></span></button>
+    <div id="flash" hidden></div>
+    <div id="joystick" hidden><i></i></div>
+    <button id="hit" aria-label="Атаковать"><svg><use href="#swords"/></svg></button>
+  </div>
+  <div id="tools">
+    <button id="sound" aria-label="Звук" aria-pressed="true"><svg><use href="#audio"/></svg></button>
+    <button id="full" aria-label="Полный экран"><svg><use href="#maximize"/></svg></button>
+    <button id="stop" aria-label="Пауза" hidden><svg><use href="#pause"/></svg></button>
+  </div>
+  <button id="meter" hidden></button>
+  <section id="growth" role="dialog" aria-modal="true" aria-labelledby="levelTitle" hidden>
+    <div class="advancement">
+      <div class="crest ornament"><svg><use href="#time"/></svg></div>
+      <h2 id="levelTitle"></h2>
+      <div id="levelHero"></div>
+      <div id="skills"></div>
+    </div>
+  </section>
+  <div id="modal" hidden>
+    <div class="dialog">
+      <div class="crest ornament"><svg><use href="#time"/></svg></div>
+      <h2></h2>
+      <button class="primary" id="confirm"></button>
+      <button id="back"></button>
+    </div>
+  </div>
+</main>
+<script type="module" src="main.mjs"></script>
+</body></html>

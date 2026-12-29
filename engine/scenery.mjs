@@ -1,0 +1,80 @@
+import {props,revision} from './land.mjs'
+
+export const atlases=['wood','ruins','outpost','crags']
+// Source boundaries and foot lines in the four 1536 × 1024 art atlases.
+const boxes=[
+  [[6,3,470,504,.93],[500,4,529,497,.93],[1050,1,475,505,.93],
+   [0,515,467,509,.93],[487,518,539,506,.93],[1030,518,503,501,.87]],
+  [[6,10,506,480,.72],[518,48,502,443,.70],[1038,8,494,488,.73],
+   [6,539,504,475,.68],[524,518,482,480,.77],[1028,534,505,452,.63]],
+  [[0,0,519,453,.76],[530,54,488,400,.76],[1031,7,500,450,.78],
+   [11,487,484,491,.77],[526,461,448,534,.81],[1032,505,502,480,.74]],
+  [[5,32,504,468,.67],[519,44,498,456,.68],[1026,39,506,462,.72],
+   [2,524,506,486,.68],[515,511,504,506,.72],[1026,521,507,488,.65]],
+  [[2,3,455,499,.82],[467,3,539,501,.73],[1026,69,507,427,.71],
+   [2,575,477,415,.71],[491,567,510,394,.68],[1011,543,520,436,.72]]
+]
+let scenery=[],loaded=-1
+function propInfo(p,i){
+  const hash=Math.floor(p.x*.63+p.y*1.37)%13
+  let sheet=atlases.indexOf(p.atlas),kind=p.kind
+  if(sheet===0&&kind===4&&p.y>2460&&p.x<2360&&hash!==2){
+    sheet=4;kind=hash<6?0:hash<9?3:hash<11?5:4
+  }
+  if(sheet===1&&kind<2&&hash%2===0&&p.x!==1146){sheet=4;kind=1+hash%3%2}
+  if(sheet===1&&kind===3&&hash<7){sheet=4;kind=hash<3?3:5}
+  const [sx,sy,sw,sh,base]=boxes[sheet][kind]
+  const w=p.width*(sheet===4&&p.atlas==='wood'?.64:1),h=w*sh/sw
+  const box=[sx+(p.flip?sw:0),sy,p.flip?-sw:sw,sh]
+  const tree=!sheet&&p.kind!==5
+  const fire=(sheet===4&&kind===1&&hash%3===0)||(sheet===1&&p.kind<2)||(sheet===2&&p.kind===3)
+  const dy=sheet===2?.55:sheet===4?.71:p.kind===1?.43:.495
+  const flame=fire?{x:p.x+(p.kind===1&&sheet===1?.22:.016)*w*(p.flip?-1:1),y:p.y-h*(base-dy),s:sheet===2?w/92:sheet===4?w/438:w/322}:null
+  return {x:p.x,y:p.y,left:p.x-w*.5,top:p.y-h*base,w,h,tree,sheet:sheet===4?15:9+sheet,box,flame,i,base,
+    shadow:[box[0],sy+sh,box[2],-sh],
+    standing:p.occludes,c:p.atlas==='crags'?0xcbd6da:sheet===0&&kind===4?0x837c72:p.atlas==='wood'?0xcdd6dc:0xffffff}
+}
+export function landscape(gpu,cam,t,player,sprite){
+  if(loaded!==revision){loaded=revision;scenery=props.map(propInfo)}
+  const local=[],fires=[]
+  gpu.draw(0,0,0,6144,4096,[0,0,1536,1024])
+  for(const p of scenery){
+    if(p.left>cam.x+cam.w+110||p.top>cam.y+cam.h+110||p.left+p.w<cam.x-110||p.top+p.h<cam.y-115)continue
+    const {x,y,w,h,tree,box,sheet,standing,flame}=p
+    if(tree||standing)gpu.draw(sheet,x-w*.34,y-h*.39*(1-p.base),w,h*.39,p.shadow,0,.095,0,0,0,w*.39)
+    sprite('shadow',x,y-h*.022,w*(tree?.59:1.12),w*(tree?.16:.46),0x0c0a09,standing?.57:.34)
+    if(flame){
+      fires.push(flame)
+      sprite('glow',x,y+23,2.1*w,w*1.36,0xff6e15,.6+.048*Math.sin(t*.36+p.i),1)
+    }
+    local.push(p)
+  }
+  function object(p){
+    const {w,h,x,y,left,top,box,tree,sheet,c,standing,flame}=p
+    const covers=standing&&player.y<=y&&player.y>top-13&&Math.abs(player.x-x)<w*.43
+    const wind=tree?Math.sin(t*.065+x)*w*.009:0
+    gpu.draw(sheet,left,top,w,h,box,c,covers?.33:1,0,0,0,wind)
+    if(!flame||covers)return
+    const a=flame.x,b=flame.y,s=flame.s
+    sprite('glow',a,b,s*210,s*226,0xff620c,.73+.13*Math.sin(t*.42+p.i),1)
+    for(let j=0;j<15;j++){
+      const f=(t*.033+j*.313+p.i*.351)%1
+      const drift=Math.sin(j*9+p.i*3+f*4),r=(1-f)*24*s
+      sprite('glow',a+drift*12*s,b+3-39*s*f,r,2*r,0xff7510,(1-f)*.78,1,drift*.42)
+      sprite('dot',a+s*(j-7)*3+Math.sin(f*4+j)*5,b-90*f*s,1.4,3,0xff971d,(1-f)*.9,1,drift*.6)
+    }
+  }
+  function smoke(){
+    for(const {x,y,s} of fires)for(let j=0;j<5;j++){
+      const f=(j*.21+t*.00265+x*.0007)%1
+      sprite('haze',x-162*f*s+j*8,y-231*f*s,(146+265*f)*s,(170+243*f)*s,0x221d21,.34*Math.sin(f*Math.PI))
+    }
+    for(const {x,y,s} of fires)sprite('glow',x,y+52*s,436*s,267*s,0xff710e,.192,1)
+    for(let j=0;j<8;j++){
+      const f=(t*.00054+j*.373)%1
+      const x=cam.x+(j*.73%1)*cam.w+270*(.5-f),y=cam.y+(j*.461%1)*cam.h-120*f
+      sprite('haze',x,y,910,308,0x8da9ba,.126*Math.sin(f*Math.PI),1,-.23)
+    }
+  }
+  return {local,object,smoke}
+}

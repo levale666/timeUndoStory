@@ -1,0 +1,218 @@
+// Premultiplied sprite batch. Terrain uses fixed slots, actors share seven
+// LRU slots so 12 different models still work on WebGL 2 with 16 samplers.
+const VS=`#version 300 es
+in vec2 pos; in vec2 uv; in vec4 tint; in vec3 mode;
+out vec2 local; out vec2 coord; out vec4 color; flat out int sheet; out vec2 special;
+void main(){
+  gl_Position=vec4(pos,0.,1.);
+  int k=gl_VertexID%6;
+  local=vec2(k==1||k==2||k==4?1.:0.,k==2||k==4||k==5?1.:0.);
+  coord=uv; color=tint; sheet=int(mode.x); special=mode.yz;
+}`
+const FS=`#version 300 es
+precision highp float;
+in vec2 local; in vec2 coord; in vec4 color; flat in int sheet; in vec2 special;
+uniform sampler2D page[16];
+out vec4 result;
+void main(){
+  vec4 c;
+  switch(sheet){
+    case 0: {
+      vec3 mask=texture(page[14],coord).rgb;
+      vec2 uv=coord*4.;
+      vec2 turb=vec2(sin(uv.y*9.)+sin(uv.x*17.),cos(uv.x*7.)+sin(uv.y*15.))*.006;
+      vec2 turf=uv+turb;
+      vec2 stone=uv*1.12+turb+.146;
+      vec3 dirt=texture(page[13],stone).rgb;
+      vec3 grass=texture(page[0],turf).rgb;
+      float grain=(grass.g-.18)*1.15;
+      float earth=smoothstep(.04,.93,mask.r+grain);
+      vec3 moor=grass*vec3(1.,1.056,1.1);
+      vec3 road=dirt*vec3(1.14,1.08,1.016);
+      vec3 base=mix(moor,road,earth);
+      float luminance=dot(base,vec3(.22,.65,.13));
+      base=mix(base,vec3(luminance)*vec3(.97,.92,.93),.64*mask.b);
+      base=base*mask.g*1.57*vec3(.95,1.,1.095);
+      c=vec4(max(vec3(0.),(base-.16)*1.13+.16)+vec3(.002,.011,.024),1.);
+      break;
+    }
+    case 1: c=texture(page[1],coord); break;
+    case 2: c=texture(page[2],coord); break;
+    case 3: c=texture(page[3],coord); break;
+    case 4: c=texture(page[4],coord); break;
+    case 5: c=texture(page[5],coord); break;
+    case 6: c=texture(page[6],coord); break;
+    case 7: c=texture(page[7],coord); break;
+    case 8: c=texture(page[8],coord); break;
+    case 9: c=texture(page[9],coord); break;
+    case 10:c=texture(page[10],coord); break;
+    case 11:c=texture(page[11],coord); break;
+    case 12:c=texture(page[12],coord);break;
+    default:c=texture(page[15],coord);
+  }
+  if(sheet>=9){
+    float cover=sheet==9||sheet==12?smoothstep(.796,.96,c.a):smoothstep(.21,.8,c.a);
+    // Feather grass and rubble into the terrain at the actual contact line.
+    float edge=(sheet==9?.808:sheet==12?.72:.805);
+    float rim=abs(local.x-.5)*.22;
+    float ground=1.-smoothstep(edge,1.,local.y+rim);
+    cover*=ground;
+    c.rgb*=cover/max(.87,c.a);
+    c.a=cover;
+    c.rgb*=vec3(.86,.913,1.025);
+    c.rgb+=vec3(.001,.006,.016)*c.a;
+  }
+  vec3 rgb=mix(c.rgb,vec3(c.a),special.y)*color.rgb;
+  result=vec4(rgb*color.a,c.a*color.a*(1.-special.x));
+}`
+export function batch(canvas,images,recover){
+  const gl=canvas.getContext('webgl2',{alpha:false,depth:false,stencil:false,antialias:false,powerPreference:'high-performance'})
+  if(!gl)return software(canvas,images)
+  const triangles=new Float32Array(6*11*4096), program=gl.createProgram()
+  for(const [kind,src] of [[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){
+    const shader=gl.createShader(kind)
+    gl.shaderSource(shader,src)
+    gl.compileShader(shader)
+    if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader))
+    gl.attachShader(program,shader)
+  }
+  gl.linkProgram(program)
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
+  gl.useProgram(program)
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
+  gl.bufferData(gl.ARRAY_BUFFER,triangles.byteLength,gl.DYNAMIC_DRAW)
+  let offset=0
+  for(const [key,n] of [['pos',2],['uv',2],['tint',4],['mode',3]]){
+    const loc=gl.getAttribLocation(program,key)
+    gl.enableVertexAttribArray(loc)
+    gl.vertexAttribPointer(loc,n,gl.FLOAT,false,44,offset)
+    offset+=n*4
+  }
+  gl.enable(gl.BLEND)
+  gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true)
+  const textures=[],bindings=[],used=new Uint32Array(9)
+  let stamp=0
+  function bind(slot,i){
+    gl.activeTexture(gl.TEXTURE0+slot)
+    gl.bindTexture(gl.TEXTURE_2D,textures[i])
+    bindings[slot]=i
+  }
+  images.forEach((image,i)=>{
+    textures[i]=gl.createTexture()
+    bind(i<16?i:2,i)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,(i===0||i===13)?gl.REPEAT:gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,(i===0||i===13)?gl.REPEAT:gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,i>=9&&i<=12||i===15?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image)
+    if(i>=9&&i<=12||i===15)gl.generateMipmap(gl.TEXTURE_2D)
+  })
+  gl.uniform1iv(gl.getUniformLocation(program,'page[0]'),Int32Array.from({length:16},(_,i)=>i))
+  canvas.onwebglcontextlost=e=>{e.preventDefault();recover(false)}
+  canvas.onwebglcontextrestored=()=>recover(true)
+  let cursor=0,view,sx,sy
+  function start(cam){
+    view=cam;sx=2/cam.w;sy=-2/cam.h
+    gl.viewport(0,0,canvas.width,canvas.height)
+    cursor=0
+  }
+  function finish(){
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,triangles,0,cursor)
+    gl.drawArrays(gl.TRIANGLES,0,cursor/11)
+    cursor=0
+  }
+  function draw(tex,x,y,w,h,r,c=0xffffff,alpha=1,add=0,rot=0,flash=0,shear=0){
+    if(alpha<=0||x>view.x+view.w+Math.abs(h)||x+w<view.x-Math.abs(h)||y+h<view.y-w||y>view.y+view.h+w)return
+    if(cursor+66>triangles.length)finish()
+    let slot=tex
+    if(tex>=16||tex>=2&&tex<=8){
+      slot=bindings.indexOf(tex,2)
+      if(slot<0){
+        slot=2
+        for(let i=3;i<=8;i++)if(used[i]<used[slot])slot=i
+        if(cursor)finish()
+        bind(slot,tex)
+      }
+      used[slot]=++stamp
+    }
+    const s=Math.sin(rot),co=Math.cos(rot)
+    let ax=co*w*sx,ay=s*w*sy,bx=(shear-s*h)*sx,by=co*h*sy
+    const x0=(x+w*.5-view.x)*sx-1-(ax+bx)*.5,y0=(y+h*.5-view.y)*sy+1-(ay+by)*.5
+    const image=images[tex],u0=r[0]/image.width,v0=r[1]/image.height,u1=(r[0]+r[2])/image.width,v1=(r[1]+r[3])/image.height
+    const red=(c>>16)/255, green=(c>>8&255)/255, blue=(c&255)/255
+    for(let k=0;k<6;k++){
+      let i=k===1||k===2||k===4,j=k===2||k===4||k===5
+      triangles[cursor++]=x0+(i?ax:0)+(j?bx:0)
+      triangles[cursor++]=y0+(i?ay:0)+(j?by:0)
+      triangles[cursor++]=i?u1:u0;triangles[cursor++]=j?v1:v0
+      triangles[cursor++]=red;triangles[cursor++]=green;triangles[cursor++]=blue
+      triangles[cursor++]=alpha;triangles[cursor++]=slot;triangles[cursor++]=add;triangles[cursor++]=flash
+    }
+  }
+  return {start,draw,finish,name:'WebGL 2'}
+}
+function cpuMaterials(original){
+  const images=original.slice()
+  function raster(img,w=img.width,h=img.height){
+    const image=document.createElement('canvas');image.width=w;image.height=h
+    const ctx=image.getContext('2d');ctx.drawImage(img,0,0,w,h)
+    return {ctx,image,px:ctx.getImageData(0,0,w,h)}
+  }
+  const {image,ctx,px}=raster(images[14],3072,2048)
+  const turf=raster(images[0]).px.data,dirt=raster(images[13]).px.data
+  const fold=f=>1-Math.abs(f%2-1)
+  for(let y=0;y<2048;y++){
+    const ty=Math.min(1023,Math.floor(fold(y/512)*1024))*1536
+    const ry=Math.floor((.01+fold(y/512*1.12+.146)*.98)*1024)*1536
+    for(let x=0;x<3072;x++){
+      const tx=4*(ty+Math.min(1535,Math.floor(fold(x/768)*1536)))
+      const rx=4*(ry+Math.floor((.01+fold(x/768*1.12+.146)*.98)*1536))
+      const i=(y*3072+x)*4,e=px.data[i]/255,b=px.data[i+1]/160
+      for(let j=0;j<3;j++)px.data[i+j]=(dirt[rx+j]*e+turf[tx+j]*(1-e))*b*(j===2?1.14:1)
+    }
+  }
+  ctx.putImageData(px,0,0);images[0]=image
+  for(const i of [9,10,11,12,15]){
+    const {ctx,image,px}=raster(images[i])
+    for(let j=3;j<px.data.length;j+=4)px.data[j]=(px.data[j]-(i===9||i===12?201:86))*4
+    ctx.putImageData(px,0,0);images[i]=image
+  }
+  return images
+}
+function software(canvas,original){
+  const images=cpuMaterials(original)
+  const ctx=canvas.getContext('2d',{alpha:false}),colors=new Map()
+  let view
+  function start(cam){
+    view=cam
+    ctx.setTransform(canvas.width/cam.w,0,0,canvas.height/cam.h,0,0)
+    ctx.translate(-cam.x,-cam.y)
+  }
+  function draw(tex,x,y,w,h,r,c=0xffffff,alpha=1,add=0,rot=0){
+    if(alpha<=0||x>view.x+view.w+h||x+w<view.x-h||y+h<view.y-w||y>view.y+view.h+w)return
+    if(c===0&&tex>1)return
+    if(tex===0)r=[0,0,3072,2048]
+    let img=images[tex],l=r[0],t=r[1]
+    if(c!==0xffffff&&tex===1){
+      const key=c+'-'+l+'-'+t
+      if(!colors.has(key)){
+        const tile=document.createElement('canvas')
+        tile.width=r[2];tile.height=r[3]
+        const g=tile.getContext('2d')
+        g.drawImage(img,l,t,r[2],r[3],0,0,r[2],r[3])
+        g.globalCompositeOperation='source-in';g.fillStyle='#'+c.toString(16).padStart(6,'0');g.fillRect(0,0,r[2],r[3])
+        colors.set(key,tile)
+      }
+      l=t=0;img=colors.get(key)
+    }
+    ctx.globalAlpha=Math.min(1,alpha)
+    ctx.globalCompositeOperation=add?'lighter':'source-over'
+    if(rot||r[2]<0){
+      ctx.save();ctx.translate(x+w*.5,y+h*.5);ctx.rotate(rot)
+      if(r[2]<0){ctx.scale(-1,1);l+=r[2]}
+      ctx.drawImage(img,l,t,Math.abs(r[2]),r[3],-w*.5,-h*.5,w,h);ctx.restore()
+    }else ctx.drawImage(img,l,t,r[2],r[3],x,y,w,h)
+  }
+  return {name:'Canvas 2D',start,draw,finish(){}}
+}
