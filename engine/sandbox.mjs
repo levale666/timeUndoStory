@@ -2,19 +2,31 @@
 // merchant shop, stash/inventory, cross-class equipment, Level-10 subclass
 // promotion, endless difficulty levels, rerolling, and post-battle extraction.
 import {BASE_CLASSES,SUBCLASSES,WEAPON_CATS,ARMOR_SLOTS,ARMOR_WEIGHTS,PROMOTE_LEVEL,
-  SANDBOX_WEAPONS,sandboxWeaponKey,sandboxHeroProfile,makeWeaponItem,makeArmorItem,computeArmorStats,generateHeroNamePair} from './sandbox-data.mjs'
+  SANDBOX_WEAPONS,CLASS_WEAPON_CATS,sandboxWeaponKey,sandboxHeroProfile,preferredWeightsFor,heroShopTier,
+  makeWeaponItem,makeArmorItem,computeArmorStats,generateHeroNamePair} from './sandbox-data.mjs'
 import {buildSandboxMap} from './sandbox-map.mjs'
 import {HP_STEP} from './heroes.mjs'
 
 function nextSeed(s){return (Math.imul((s>>>0)||1,1664525)+1013904223)>>>0}
 
-export function createSandboxHero(baseClass,level=1,seed=Math.floor(Math.random()*4294967296),tier=1,weaponCat=null){
+const FEMALE_PORTRAITS=new Set([4,6])
+
+export function createSandboxHero(baseClass,level=1,seed=Math.floor(Math.random()*4294967296),tier=1,weaponCat=null,portraitOverride=null){
   const spec=BASE_CLASSES[baseClass]||BASE_CLASSES.soldier
-  const names=generateHeroNamePair(seed)
+  const cat=weaponCat||spec.startCat
   const pList=spec.portraits
-  const portrait=pList[(seed>>>4)%pList.length]
-  const weapon=makeWeaponItem(weaponCat||spec.startCat,Math.max(1,Math.min(9,tier)))
-  const chest=makeArmorItem('chest',spec.preferredWeight,Math.max(1,Math.min(9,tier)))
+  let portrait=portraitOverride!==null?portraitOverride:pList[(seed>>>4)%pList.length]
+  if(portraitOverride===null){
+    if(cat==='healer')portrait=6
+    else if(cat==='buffer')portrait=7
+    else if(cat==='battleMage')portrait=5
+    else if(cat==='thrown')portrait=4
+  }
+  const gender=FEMALE_PORTRAITS.has(portrait)?'f':'m'
+  const names=generateHeroNamePair(seed,gender)
+  const weapon=makeWeaponItem(cat,Math.max(1,Math.min(9,tier)))
+  const startWeight=preferredWeightsFor({baseClass:spec.id,weapon})[0]||spec.preferredWeight
+  const chest=makeArmorItem('chest',startWeight,Math.max(1,Math.min(9,tier)))
   const hero={
     uid:`h_${seed}_${Math.floor(Math.random()*1e5)}`,
     baseClass:spec.id,
@@ -45,25 +57,56 @@ export function rollTavern(sb){
   const list=[]
   let s=nextSeed(sb.seed^(sb.highestCleared*7919+sb.roster.length*131))
   const classes=['soldier','ranger','neophyte']
-  const classCats={
-    soldier:['swordShield','twoHand','spear'],
-    ranger:['bow','crossbow','thrown'],
-    neophyte:['battleMage','healer','buffer']
-  }
   for(let i=0;i<6;i++){
     s=nextSeed(s+i*97)
     const cls=classes[i%3]
-    const cats=classCats[cls]
+    const cats=CLASS_WEAPON_CATS[cls]
     const wCat=cats[(s>>>5)%cats.length]
     const hLvl=Math.max(1,Math.min(Math.max(1,sb.highestCleared),1+Math.floor(s%Math.max(1,Math.ceil((sb.highestCleared+1)/2)))))
     const tier=Math.max(1,Math.min(9,Math.ceil(hLvl/2)))
     const candidate=createSandboxHero(cls,hLvl,s,tier,wCat)
-    const cost=Math.round(65+hLvl*32+(tier-1)*24)
+    const cost=Math.round((50+hLvl*30+(tier-1)*20)/10)*10
     list.push({id:`tav_${i}_${s}`,hero:candidate,cost})
   }
   sb.seed=s
   sb.tavern=list
   return list
+}
+
+// Deterministic class-tailored Shop catalog for a selected hero (no random junk!).
+// Tier = 1 + floor(hero.level / 5), offering all 3 weapon profiles of their class
+// plus all 5 armor slots matching their current weapon's preferred armor weight(s).
+export function shopCatalogForHero(hero){
+  if(!hero)return {tier:1,weapons:[],armors:[],prefWeights:['heavy']}
+  const tier=heroShopTier(hero)
+  const cats=CLASS_WEAPON_CATS[hero.baseClass||'soldier']||CLASS_WEAPON_CATS.soldier
+  const markup=1.35
+  const weapons=cats.map(cat=>{
+    const item=makeWeaponItem(cat,tier)
+    item.id=`cat_w_${cat}_${tier}`
+    return {item,cost:Math.round(item.price*markup/5)*5}
+  })
+  const prefWeights=preferredWeightsFor(hero)
+  const armors=[]
+  for(const weight of prefWeights){
+    for(const slot of ARMOR_SLOTS){
+      const item=makeArmorItem(slot,weight,tier)
+      item.id=`cat_a_${slot}_${weight}_${tier}`
+      armors.push({item,cost:Math.round(item.price*markup/5)*5})
+    }
+  }
+  return {tier,weapons,armors,prefWeights}
+}
+
+export function buyCatalogItem(sb,heroUid,templateItem,cost,equipNow=true){
+  if(!sb||!templateItem||sb.gold<cost)return null
+  sb.gold-=cost
+  const fresh=templateItem.kind==='weapon'
+    ?makeWeaponItem(templateItem.cat,templateItem.tier)
+    :makeArmorItem(templateItem.slot,templateItem.weight,templateItem.tier)
+  sb.stash.push(fresh)
+  if(equipNow&&heroUid)equipStashItem(sb,heroUid,fresh.id)
+  return fresh
 }
 
 export function rollShop(sb){
@@ -93,9 +136,9 @@ export function rollShop(sb){
 
 export function emptySandbox(seed=Math.floor(Math.random()*4294967296)){
   let s=seed>>>0||12345
-  const h0=createSandboxHero('soldier',1,s=nextSeed(s),1);h0.portrait=0
-  const h1=createSandboxHero('ranger',1,s=nextSeed(s),1);h1.portrait=2
-  const h2=createSandboxHero('neophyte',1,s=nextSeed(s),1);h2.portrait=5
+  const h0=createSandboxHero('soldier',1,s=nextSeed(s),1,'swordShield',0)
+  const h1=createSandboxHero('ranger',1,s=nextSeed(s),1,'bow',2)
+  const h2=createSandboxHero('neophyte',1,s=nextSeed(s),1,'battleMage',6)
   const sb={
     seed:s,
     gold:120,

@@ -238,6 +238,38 @@ export const BASE_CLASSES={
   }
 }
 
+// Weapon category -> native/preferred armor weights (weapon profiles available native armor!)
+export const WEAPON_ARMOR_WEIGHTS={
+  swordShield:['heavy'],
+  twoHand:['heavy','leather'],
+  spear:['heavy','leather'],
+  bow:['leather'],
+  crossbow:['leather','heavy'],
+  thrown:['leather'],
+  battleMage:['cloth'],
+  healer:['cloth'],
+  buffer:['leather','heavy']
+}
+export const CLASS_WEAPON_CATS={
+  soldier:['swordShield','twoHand','spear'],
+  ranger:['bow','crossbow','thrown'],
+  neophyte:['battleMage','healer','buffer']
+}
+export function heroShopTier(hero){
+  return Math.max(1,Math.min(9,1+Math.floor((hero?.level||1)/5)))
+}
+export function preferredWeightsFor(hero){
+  const wCat=hero?.weapon?.cat||hero?.weaponItem?.cat||SANDBOX_WEAPONS[hero?.weapon?.key||hero?.key]?.cat||null
+  const sub=hero?.subclass?SUBCLASSES[hero.subclass]:null
+  const base=BASE_CLASSES[hero?.baseClass||'soldier']||BASE_CLASSES.soldier
+  const list=wCat&&WEAPON_ARMOR_WEIGHTS[wCat]?WEAPON_ARMOR_WEIGHTS[wCat].slice():[base.preferredWeight]
+  if(sub?.id==='warden'){
+    if(!list.includes('heavy'))list.push('heavy')
+    if(!list.includes('leather'))list.push('leather')
+  }
+  return list
+}
+
 // Weapon category determines combat/skill profile for magic casters (and cross-equipped magic weapons)
 // so a Battle Mage never gets healer skills, a Healer never gets offensive nuke skills,
 // and a Buffer gets pure support/aura skills.
@@ -336,7 +368,8 @@ export const SUBCLASSES={
 export function computeArmorStats(hero){
   const base=BASE_CLASSES[hero.baseClass||'soldier']
   const sub=hero.subclass?SUBCLASSES[hero.subclass]:null
-  const prefWeight=sub?.id==='warden'?'heavy':base.preferredWeight
+  const prefWeights=preferredWeightsFor(hero)
+  const prefWeight=prefWeights[0]||base.preferredWeight
   const equipped=hero.armor||{}
   let flatArmor=sub?.bonus?.armor||0
   let bonusHp=sub?.bonus?.hp||0
@@ -346,7 +379,7 @@ export function computeArmorStats(hero){
   for(const slot of ARMOR_SLOTS){
     const item=equipped[slot]
     if(!item)continue
-    const native=item.weight===prefWeight
+    const native=prefWeights.includes(item.weight)
     const mult=native?1.25:1.0
     if(native)matchedSlots++
     if(item.weight==='heavy')heavyCount++
@@ -360,16 +393,15 @@ export function computeArmorStats(hero){
     spellMod+=item.spell*(native?1.25:1.0)
     hasteMod+=item.haste*(native?1.2:1.0)
 
-    // Cross-class trade-offs:
-    // Heavy armor on a non-soldier/non-warden slows casting & movement slightly, while granting full tankiness!
-    if(item.weight==='heavy'&&base.id==='neophyte'&&sub?.id!=='warden'){
+    // Cross-class trade-offs (only when weight is NOT native to the hero's weapon/subclass!)
+    if(!native&&item.weight==='heavy'&&base.id==='neophyte'){
       castPenalty+=.055
       speedMod-=.018
-    }else if(item.weight==='heavy'&&base.id==='ranger'){
+    }else if(!native&&item.weight==='heavy'&&base.id==='ranger'){
       speedMod-=.02
       hasteMod-=.015
     }
-    // Leather on a two-hand soldier gives agile DPS synergy!
+    // Leather on a melee soldier gives agile DPS synergy!
     if(item.weight==='leather'&&base.id==='soldier'){
       critMod+=.012
       hasteMod+=.015
@@ -382,11 +414,42 @@ export function computeArmorStats(hero){
     critMod:+Math.min(.25,critMod).toFixed(3),
     spellMod:+spellMod.toFixed(3),
     hasteMod:+Math.max(-.28,Math.min(.30,hasteMod-castPenalty)).toFixed(3),
-    matchedSlots,heavyCount,leatherCount,clothCount,prefWeight
+    matchedSlots,heavyCount,leatherCount,clothCount,prefWeight,prefWeights
   }
 }
 
-// Procedural fantasy name generator for Sandbox heroes (deterministic by seed)
+// Compare a candidate item against what `hero` currently wears (for native highlight & upgrade badges!)
+export function evaluateItemForHero(hero,item){
+  if(!hero||!item)return {isNative:false,isEmptySlot:false,isUpgrade:false,current:null,deltaArmor:0,deltaTier:0}
+  const prefWeights=preferredWeightsFor(hero)
+  const classCats=CLASS_WEAPON_CATS[hero.baseClass||'soldier']||[]
+  if(item.kind==='weapon'){
+    const isNative=classCats.includes(item.cat)
+    const current=hero.weapon||null
+    const curTier=current?.tier||0
+    const isEmptySlot=!current
+    const isUpgrade=isEmptySlot||(isNative&&item.tier>curTier)
+    return {isNative,isEmptySlot,isUpgrade,current,deltaArmor:0,deltaTier:item.tier-curTier}
+  }
+  const isNative=prefWeights.includes(item.weight)
+  const current=hero.armor?.[item.slot]||null
+  const isEmptySlot=!current
+  const effScore=(it)=>{
+    if(!it)return 0
+    const m=prefWeights.includes(it.weight)?1.25:1
+    return (it.armor||0)*m+(it.hp||0)*.18*m+(it.crit||0)*25+(it.spell||0)*20+(it.haste||0)*15+(it.tier||1)*.45
+  }
+  const effArmor=(it)=>it?Math.round((it.armor||0)*(prefWeights.includes(it.weight)?1.25:1)):0
+  const newScore=effScore(item),curScore=effScore(current)
+  const isUpgrade=isEmptySlot||(newScore>curScore+0.05)
+  return {
+    isNative,isEmptySlot,isUpgrade,current,
+    deltaArmor:effArmor(item)-effArmor(current),
+    deltaTier:(item.tier||1)-(current?.tier||0)
+  }
+}
+
+// Procedural fantasy name generator for Sandbox heroes (deterministic by seed, gender-matched to portrait)
 const FIRST_EN=['Alaric','Bram','Corin','Darian','Edric','Faelan','Garrick','Haldor','Ivor','Joren','Kael','Leoric','Marek','Nolan','Orin','Perrin','Rowan','Soren','Torin','Vance',
   'Aelira','Bryn','Cora','Dahlia','Elara','Freya','Gwen','Helena','Isolde','Jora','Kira','Lyra','Mira','Nadia','Orla','Petra','Rhea','Sera','Talia','Vesper']
 const LAST_EN=['Ashford','Blackwood','Crowley','Dunmore','Elder','Falk','Grimshaw','Hawthorne','Ironwood','Kestrel','Locke','Mercer','North','Oakhart','Pyke','Ravens','Stone','Thorn','Vane','Winter']
@@ -395,14 +458,14 @@ const FIRST_RU=['Аларик','Брам','Корин','Дариан','Эдри�
 const LAST_RU_M=['Пепельный','Чернолес','Воронов','Дунмор','Старший','Фальк','Мрачный','Терновник','Железнодуб','Сокол','Локк','Мерсер','Северный','Дубосерд','Пайк','Вран','Каменный','Шип','Вэйн','Зимний']
 const LAST_RU_F=['Пепельная','Чернолес','Воронова','Дунмор','Старшая','Фальк','Мрачная','Терновник','Железнодуб','Сокол','Локк','Мерсер','Северная','Дубосерд','Пайк','Вран','Каменная','Шип','Вэйн','Зимняя']
 
-export function generateHeroName(seed,lang='en'){
+export function generateHeroName(seed,lang='en',gender=null){
   const n=(seed>>>0)
-  const fIdx=n%FIRST_EN.length
+  const fIdx=gender==='m'?(n%20):gender==='f'?(20+(n%20)):(n%FIRST_EN.length)
   const female=fIdx>=20
   const lIdx=((Math.imul(n,1664525)+1013904223)>>>0)%LAST_EN.length
   if(lang==='ru')return `${FIRST_RU[fIdx]} ${(female?LAST_RU_F:LAST_RU_M)[lIdx]}`
   return `${FIRST_EN[fIdx]} ${LAST_EN[lIdx]}`
 }
-export function generateHeroNamePair(seed){
-  return {en:generateHeroName(seed,'en'),ru:generateHeroName(seed,'ru')}
+export function generateHeroNamePair(seed,gender=null){
+  return {en:generateHeroName(seed,'en',gender),ru:generateHeroName(seed,'ru',gender)}
 }

@@ -375,7 +375,7 @@ export function buildSandboxMap(level=1,seed=Math.floor(Math.random()*4294967296
       points,speed:points.length>1?44:0,delay:75,
       angle:random()*Math.PI*2,until:Math.round(random()*60),
       optional:false,skills:rollEnemySkills(role,kind,eLevel,random),
-      armorDropChance:archetype==='loot'?.65:.50,
+      armorDropChance:archetype==='loot'?.35:.25,
       ...extra
     })
   }

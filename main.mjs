@@ -2,7 +2,7 @@ import {skillBranchesFor,HP_STEP,UNLOCKS,xpNeeded,namesFor,partyOrder,isUnlocked
 import {CHAPTERS,chapterById,emptyCampaign,isChapterOpen,parentSnapshot,hasUpdatedParent,createChapterStory,recordChapterOutcome,migrateToCampaign,unloadStoryMap} from './engine/campaign.mjs'
 import {SANDBOX_WEAPONS} from './engine/sandbox-data.mjs'
 import {buildSandboxMap} from './engine/sandbox-map.mjs'
-import {emptySandbox,createSandboxStory,applySandboxVictory} from './engine/sandbox.mjs'
+import {emptySandbox,ensureSandboxLevel,rollTavern,createSandboxStory,applySandboxVictory} from './engine/sandbox.mjs'
 import {createSandboxUI,heroClassLabel} from './engine/sandbox-ui.mjs'
 import {LANGUAGES,getLang,setLang,t,tSb,tWeapon,tRole,tHeroClass,tHeroBio,tSkill,tChapterTitle,tChapterDesc,tChapterReward} from './engine/i18n.mjs'
 import {chart} from './engine/chart.mjs'
@@ -21,8 +21,8 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.10'
-const sandboxKey='sandbox_0.1.3.10'
+const version='0.1.3.11'
+const sandboxKey='sandbox_0.1.3.11'
 const UI_ZOOM_KEY='timeUndoStory.uiZoom'
 let uiZoom=1
 try{const z=Number(localStorage.getItem(UI_ZOOM_KEY));if([.85,1,1.15,1.3].includes(z))uiZoom=z}catch{}
@@ -61,7 +61,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=['0.1.3.11','0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -96,7 +96,7 @@ async function loadCampaign(){
 }
 async function loadSandbox(){
   if(!saveDB)return emptySandbox()
-  const keys=[sandboxKey,'sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
+  const keys=[sandboxKey,'sandbox_0.1.3.10','sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
   return new Promise(resolve=>{
     function read(idx){
       try{
@@ -111,6 +111,10 @@ async function loadSandbox(){
                 lv.story=null
                 upgraded=true
               }
+            }
+            if(Array.isArray(sb.tavern)&&sb.tavern.some(o=>o.cost===97)){
+              rollTavern(sb)
+              upgraded=true
             }
             if(upgraded)persistSandbox(sb)
             return resolve(sb)
@@ -654,6 +658,51 @@ function openSettings(fromMode=mode){
   }
   zoomRow.append(zLbl,zCtrls)
   body.append(zoomRow)
+
+  if(fromMode==='sandbox'&&sandbox){
+    const div=document.createElement('div');div.className='set-divider'
+    div.textContent=tSb('sandboxSection')
+    body.append(div)
+
+    const actRow=document.createElement('div');actRow.className='set-row'
+    const actLbl=document.createElement('span');actLbl.textContent=tSb('levelTag',{n:sandbox.currentLevel})
+    const actCtrls=document.createElement('div');actCtrls.className='set-controls'
+
+    const rrBtn=document.createElement('button');rrBtn.type='button';rrBtn.className='set-btn'
+    rrBtn.textContent=tSb('rerollCurrentMap',{n:sandbox.currentLevel})
+    rrBtn.onclick=()=>{
+      audio.click()
+      sandbox.lastResult=null
+      ensureSandboxLevel(sandbox,sandbox.currentLevel,true)
+      persistSandbox()
+      closeSettings()
+    }
+    const menuBtn=document.createElement('button');menuBtn.type='button';menuBtn.className='set-btn'
+    menuBtn.textContent=t('backToMenu')
+    menuBtn.onclick=()=>{audio.click();show('#settings',false);titleScreen()}
+
+    actCtrls.append(rrBtn,menuBtn)
+    actRow.append(actLbl,actCtrls)
+    body.append(actRow)
+
+    const rstRow=document.createElement('div');rstRow.className='set-row'
+    const rstLbl=document.createElement('span');rstLbl.textContent=tSb('resetProgressFull')
+    const rstCtrls=document.createElement('div');rstCtrls.className='set-controls'
+    const rstBtn=document.createElement('button');rstBtn.type='button';rstBtn.className='set-btn danger'
+    rstBtn.textContent=tSb('resetSandbox')
+    rstBtn.onclick=()=>{
+      audio.click()
+      show('#settings',false)
+      mode='sandbox'
+      popup(tSb('confirmReset'),()=>{
+        sandbox=emptySandbox();persistSandbox();sandboxScreen()
+      },t('confirmNewStoryYes'),t('cancel'))
+    }
+    rstCtrls.append(rstBtn)
+    rstRow.append(rstLbl,rstCtrls)
+    body.append(rstRow)
+  }
+
   show('#settings',true)
 }
 function closeSettings(){
@@ -1060,10 +1109,7 @@ const sandboxUI=createSandboxUI({
   getSandbox:()=>sandbox,
   persistSandbox:()=>persistSandbox(),
   onEnterBattle:lv=>openSandboxLevel(lv,false),
-  onBackToTitle:()=>titleScreen(),
-  onRequestReset:()=>popup(tSb('confirmReset'),()=>{
-    sandbox=emptySandbox();persistSandbox();sandboxScreen()
-  },t('confirmNewStoryYes'),t('cancel')),
+  onOpenSettings:()=>openSettings('sandbox'),
   click:()=>{audio.activate();audio.click()}
 })
 

@@ -287,7 +287,7 @@ export const LOCALES={
       cats:{
         swordShield:'Sword & Shield',twoHand:'Two-Handed',spear:'Spear',
         bow:'Bow',crossbow:'Crossbow',thrown:'Thrown',
-        battleMage:'Battle Mage',healer:'Healer',buffer:'Buffer'
+        battleMage:'Battle Mage',healer:'Healer',buffer:'Buffer / Battle Monk'
       },
       archetypes:{
         balanced:'Balanced Skirmish',
@@ -314,7 +314,28 @@ export const LOCALES={
       skillsLabel:'Learned Skills',
       noSkills:'No skills learned yet (gained on level-up during battle)',
       openStash:'Open Stash →',
-      extractedList:'Extracted to Stash: {list}'
+      extractedList:'Extracted to Stash: {list}',
+      nativeBadge:'★ Native',
+      upgradeBadge:'▲ Better',
+      emptySlotBadge:'▲ Empty Slot',
+      equippedNow:'Now: {item}',
+      equippedEmpty:'Now: Empty',
+      prefArmorLabel:'Native Armor: {list}',
+      weaponArmorHint:'Armor: {list}',
+      filterNative:'★ Native',
+      filterUpgrades:'▲ Better',
+      stashHeroLabel:'Compare & Equip for:',
+      shopBuyerLabel:'Buyer:',
+      shopTierRule:'Shop Tier {tier} (increases every 5 hero levels)',
+      shopWeaponsTitle:'Class Weapons & Profiles',
+      shopArmorsTitle:'Native Armor ({list})',
+      buyEquip:'Buy & Equip ({n} g)',
+      buyToStash:'To Stash',
+      clickSlotHint:'Click a slot to filter stash',
+      slotFilterClear:'All Slots',
+      sandboxSection:'Sandbox',
+      rerollCurrentMap:'Reroll Lv. {n} Map',
+      resetProgressFull:'Reset Sandbox Progress'
     },
     skills:{
       power:['Heavy Blow',v=>`Melee damage +${v}`],
@@ -611,7 +632,7 @@ export const LOCALES={
       cats:{
         swordShield:'Меч и щит',twoHand:'Двуручник',spear:'Копейщик',
         bow:'Лучник',crossbow:'Арбалетчик',thrown:'Метатель',
-        battleMage:'Боевой маг',healer:'Целитель',buffer:'Бафер'
+        battleMage:'Боевой маг',healer:'Целитель',buffer:'Бафер (боевой монах)'
       },
       archetypes:{
         balanced:'Смешанная карта',
@@ -638,7 +659,28 @@ export const LOCALES={
       skillsLabel:'Изученные навыки',
       noSkills:'Навыки ещё не изучены (выбираются при повышении уровня в бою)',
       openStash:'Открыть склад →',
-      extractedList:'Вынесено на Склад: {list}'
+      extractedList:'Вынесено на Склад: {list}',
+      nativeBadge:'★ Профильный',
+      upgradeBadge:'▲ Лучше',
+      emptySlotBadge:'▲ Пустой слот',
+      equippedNow:'Сейчас: {item}',
+      equippedEmpty:'Сейчас: Пусто',
+      prefArmorLabel:'Профильная броня: {list}',
+      weaponArmorHint:'Доспехи: {list}',
+      filterNative:'★ Профильные',
+      filterUpgrades:'▲ Лучше',
+      stashHeroLabel:'Примерка для:',
+      shopBuyerLabel:'Покупатель:',
+      shopTierRule:'Тир лавки: {tier} (растёт каждые 5 ур. героя)',
+      shopWeaponsTitle:'Оружие и профили класса',
+      shopArmorsTitle:'Профильные доспехи ({list})',
+      buyEquip:'Купить и надеть ({n} з.)',
+      buyToStash:'На склад',
+      clickSlotHint:'Нажмите на слот для фильтра склада',
+      slotFilterClear:'Все слоты',
+      sandboxSection:'Песочница',
+      rerollCurrentMap:'Пересоздать карту Ур. {n}',
+      resetProgressFull:'Сбросить прогресс песочницы'
     },
     skills:{
       power:['Сила удара',v=>`Урон в ближнем бою +${v}`],

@@ -1,9 +1,11 @@
-// Sandbox Camp UI renderer (v0.1.3.7):
-// 5 dedicated camp screens — Expedition (mission select), Squad & Gear (3:4 portraits,
-// visual item icons, 6 stat tiles, 5-slot armor paperdoll), Stash, Tavern, Shop —
-// plus Level-10 Subclass Promotion modal. 100% localized EN & RU.
-import {BASE_CLASSES,SUBCLASSES,ARMOR_SLOTS,TIER_ROMAN,PROMOTE_LEVEL,SANDBOX_WEAPONS,computeArmorStats} from './sandbox-data.mjs'
-import {heroPortraitIndex,ensureSandboxLevel,hireFromTavern,buyFromShop,sellStashItem,equipStashItem,unequipHeroSlot,toggleHeroDeploy,promoteSandboxHero,rollTavern,rollShop} from './sandbox.mjs'
+// Sandbox Camp UI renderer (v0.1.3.11):
+// 5 dedicated camp screens — Expedition, Squad & Gear (clickable slots, native/upgrade badges,
+// inline slot comparison), Stash (scalable hero <select> for 15+ heroes, filters, comparison),
+// Tavern, and Class-Tailored Shop (buyer-first, Tier = 1 + floor(level/5), zero random junk).
+import {BASE_CLASSES,SUBCLASSES,ARMOR_SLOTS,TIER_ROMAN,PROMOTE_LEVEL,SANDBOX_WEAPONS,WEAPON_ARMOR_WEIGHTS,
+  preferredWeightsFor,computeArmorStats,evaluateItemForHero} from './sandbox-data.mjs'
+import {heroPortraitIndex,ensureSandboxLevel,hireFromTavern,shopCatalogForHero,buyCatalogItem,
+  sellStashItem,equipStashItem,unequipHeroSlot,toggleHeroDeploy,promoteSandboxHero,rollTavern} from './sandbox.mjs'
 import {itemTile} from './gear.mjs'
 import {effects} from './effects.mjs'
 import {getLang,t,tSb,tSkill} from './i18n.mjs'
@@ -66,8 +68,8 @@ export function heroClassLabel(hero){
   return bName
 }
 
-export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackToTitle,onRequestReset,click}){
-  let tab='mission',selectedUid=null,stashFilter='all',promoteUid=null
+export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onOpenSettings,click}){
+  let tab='mission',selectedUid=null,stashFilter='all',squadFilter='all',slotFilter=null,promoteUid=null
 
   function selectedHero(sb){
     let h=sb.roster.find(x=>x.uid===selectedUid)
@@ -86,6 +88,8 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
       if(w.cleave)parts.push(tSb('statCleave'))
       if(w.pierce)parts.push(tSb('statPierce',{n:Math.round(w.pierce*100)}))
       if(w.shield)parts.push(tSb('statBlock',{n:Math.round(w.shield.shot*100)}))
+      const weights=(WEAPON_ARMOR_WEIGHTS[w.cat]||[]).map(wt=>tSb('weights.'+wt)).join(', ')
+      if(weights)parts.push(tSb('weaponArmorHint',{list:weights}))
       return parts.join(' · ')
     }
     const parts=[`${tSb('slots.'+item.slot)} (${tSb('weights.'+item.weight)})`,`+${item.armor} ${tSb('statArmor').toLowerCase()}`]
@@ -94,6 +98,56 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
     if(item.spell)parts.push(tSb('statSpell',{n:Math.round(item.spell*100)}))
     if(item.haste)parts.push(`+${Math.round(item.haste*100)}% ${tSb('statHaste').toLowerCase()}`)
     return parts.join(' · ')
+  }
+
+  // Render inline comparison against what `hero` currently wears in that item's slot
+  function comparisonHtml(hero,item,ev){
+    if(!hero||!item)return ''
+    if(ev.isEmptySlot)return `<div class="sb-compare">${esc(tSb('equippedEmpty'))}</div>`
+    const cur=ev.current
+    const curShort=`${itemName(cur)} (${tSb('tierLabel',{t:TIER_ROMAN[cur.tier||1]})}`+
+      (cur.kind==='armor'?` · +${cur.armor} ${tSb('statArmor').toLowerCase()}`:'')+')'
+    let delta=''
+    if(item.kind==='armor'&&ev.deltaArmor>0)delta=` <strong>(+${ev.deltaArmor} ${esc(tSb('statArmor').toLowerCase())})</strong>`
+    else if(ev.deltaTier>0)delta=` <strong>(+${ev.deltaTier} ${esc(tSb('tierLabel',{t:''}).trim())})</strong>`
+    return `<div class="sb-compare">${esc(tSb('equippedNow',{item:curShort}))}${delta}</div>`
+  }
+
+  function badgesHtml(ev){
+    const tags=[]
+    if(ev.isNative)tags.push(`<span class="sb-tag native">${esc(tSb('nativeBadge'))}</span>`)
+    if(ev.isEmptySlot)tags.push(`<span class="sb-tag upgrade">${esc(tSb('emptySlotBadge'))}</span>`)
+    else if(ev.isUpgrade)tags.push(`<span class="sb-tag upgrade">${esc(tSb('upgradeBadge'))}</span>`)
+    return tags.length?`<div class="sb-tags">${tags.join('')}</div>`:''
+  }
+
+  // Scalable hero <select> dropdown (clean for 3, 15, or 50+ heroes!)
+  function buildHeroSelect(sb,labelText){
+    const lang=getLang(),cur=selectedHero(sb)
+    const wrap=document.createElement('div');wrap.className='sb-select-wrap'
+    const lbl=document.createElement('label');lbl.textContent=labelText
+    const sel=document.createElement('select');sel.className='sb-select'
+    for(const h of sb.roster){
+      const opt=document.createElement('option')
+      opt.value=h.uid
+      const name=lang==='ru'?h.names.ru:h.names.en
+      opt.textContent=`${name} · ${heroClassLabel(h)} · ${t('levelShort',{n:h.level})}`
+      if(cur?.uid===h.uid)opt.selected=true
+      sel.append(opt)
+    }
+    sel.onchange=()=>{click();selectedUid=sel.value;render()}
+    wrap.append(lbl,sel)
+    return wrap
+  }
+
+  function sortItemsForHero(items,hero){
+    return items.slice().sort((a,b)=>{
+      const ea=evaluateItemForHero(hero,a),eb=evaluateItemForHero(hero,b)
+      const sa=(ea.isUpgrade?4:0)+(ea.isNative?2:0)+(ea.isEmptySlot?1:0)
+      const sbScore=(eb.isUpgrade?4:0)+(eb.isNative?2:0)+(eb.isEmptySlot?1:0)
+      if(sbScore!==sa)return sbScore-sa
+      return (b.tier||1)-(a.tier||1)
+    })
   }
 
   function setTab(nextTab){
@@ -107,8 +161,8 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
     $('#sbTitle').textContent=tSb('title')
     $('#sbGold').textContent=tSb('gold',{n:sb.gold})
     $('#sbCleared').textContent=tSb('cleared',{n:sb.highestCleared})
-    $('#sbBack').textContent=t('backToMenu')
-    $('#sbReset').textContent=tSb('resetSandbox')
+    const sbSetLbl=$('#sbSettings span')
+    if(sbSetLbl)sbSetLbl.textContent=t('settings')
 
     const tabLabels={
       mission:tSb('tabMission'),
@@ -137,7 +191,6 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
     const lang=getLang()
     const wrap=document.createElement('div');wrap.className='sb-mission-screen'
 
-    // Post-battle hidden-profile reveal card
     if(sb.lastResult){
       const r=sb.lastResult
       const resEl=document.createElement('div');resEl.className='sb-result'
@@ -162,7 +215,6 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
       wrap.append(resEl)
     }
 
-    // Difficulty Level Selection Board
     const board=document.createElement('div');board.className='sb-panel'
     const maxLv=sb.highestCleared+1
     const startLv=Math.max(1,Math.min(maxLv-11,sb.currentLevel-6))
@@ -198,7 +250,6 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
     }
     board.append(lvGrid)
 
-    // Selected level brief & launch actions
     const curLv=sb.currentLevel
     const expTier=Math.max(1,Math.min(9,Math.ceil(curLv/2)))
     const scaleKey=curLv<=2?'small':curLv<=5?'medium':curLv<=9?'large':'huge'
@@ -220,7 +271,6 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
     board.append(brief)
     wrap.append(board)
 
-    // Active deployed squad summary strip
     const deployed=sb.roster.filter(h=>h.deployed)
     const sqPanel=document.createElement('div');sqPanel.className='sb-panel'
     const sqHead=document.createElement('div');sqHead.className='sb-panel-title'
@@ -272,7 +322,7 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
         foot.append(pb)
       }
       card.append(foot)
-      card.onclick=()=>{click();selectedUid=h.uid;render()}
+      card.onclick=()=>{click();selectedUid=h.uid;slotFilter=null;render()}
       grid.append(card)
     }
 
@@ -285,11 +335,13 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
       const critPct=Math.round(((wDef?.crit||.1)+st.critMod)*100)
       const hastePct=Math.round(st.hasteMod*100)
       const hName=lang==='ru'?cur.names.ru:cur.names.en
+      const prefStr=st.prefWeights.map(w=>tSb('weights.'+w)).join(', ')
 
       const needXp=xpNeeded(cur.level),curXp=Math.floor(cur.xp||0)
       const head=document.createElement('div');head.className='sb-ins-head'
       head.innerHTML=`<div class="sb-port lg" style="${sandboxPortraitStyle(heroPortraitIndex(cur))}"></div>`+
-        `<div class="sb-ins-meta"><h3>${esc(hName)}</h3><div class="sb-ins-sub">${esc(heroClassLabel(cur))} · ${esc(t('levelShort',{n:cur.level}))}</div>`+
+        `<div class="sb-ins-meta"><h3>${esc(hName)}</h3>`+
+        `<div class="sb-ins-sub">${esc(heroClassLabel(cur))} · ${esc(t('levelShort',{n:cur.level}))} · ${esc(tSb('prefArmorLabel',{list:prefStr}))}</div>`+
         `<div class="sb-xp-row"><span>${esc(tSb('xpLabel',{cur:curXp,need:needXp}))}</span><div class="sb-xp-bar"><i style="width:${Math.min(100,Math.round(curXp*100/needXp))}%"></i></div></div>`+
         `</div>`
       if(cur.level>=PROMOTE_LEVEL&&!cur.subclass){
@@ -301,7 +353,6 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
       }
       ins.append(head)
 
-      // Learned skills display
       const skillEntries=Object.entries(cur.skills||{}).filter(([,r])=>r>0)
       const skBox=document.createElement('div');skBox.className='sb-skills-box'
       if(skillEntries.length){
@@ -315,7 +366,6 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
       }
       ins.append(skBox)
 
-      // 6 Clear Stat Tiles (100% localized!)
       const tiles=document.createElement('div');tiles.className='sb-stat-tiles'
       const statEntries=[
         [tSb('statHp'),String(totalHp)],
@@ -328,22 +378,26 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
       tiles.innerHTML=statEntries.map(([lbl,val])=>`<div class="sb-stat-box"><span>${esc(lbl)}</span><strong>${esc(val)}</strong></div>`).join('')
       ins.append(tiles)
 
-      // 6 Visual Equipment Slots (Weapon + 5 Armor Slots with crisp armory icons!)
+      // 6 Clickable Equipment Slots (click to filter matching stash items below!)
       const slotsGrid=document.createElement('div');slotsGrid.className='sb-slots-grid'
-      const wCard=document.createElement('div');wCard.className='sb-slot weapon'
+      const wCard=document.createElement('div')
+      wCard.className='sb-slot weapon'+(slotFilter==='weapon'?' active-filter':'')
+      wCard.title=tSb('clickSlotHint')
       wCard.innerHTML=iconImgHtml(cur.weapon)+
         `<div class="sb-slot-body">`+
         `<span class="sb-slot-lbl">${esc(cur.weapon?`${tSb('cats.'+cur.weapon.cat)} · ${tSb('tierLabel',{t:TIER_ROMAN[cur.weapon.tier]})}`:tSb('filterWeapons'))}</span>`+
         `<span class="sb-slot-name">${esc(cur.weapon?itemName(cur.weapon):tSb('emptySlot'))}</span>`+
         `<span class="sb-slot-stat">${esc(cur.weapon?itemStatsText(cur.weapon):'')}</span>`+
         `</div>`
+      wCard.onclick=()=>{click();slotFilter=slotFilter==='weapon'?null:'weapon';render()}
       slotsGrid.append(wCard)
 
       for(const slot of ARMOR_SLOTS){
         const item=cur.armor?.[slot]
-        const isNative=item&&item.weight===st.prefWeight
+        const isNative=item&&st.prefWeights.includes(item.weight)
         const cell=document.createElement('div')
-        cell.className='sb-slot'+(isNative?' native':'')
+        cell.className='sb-slot'+(isNative?' native':'')+(slotFilter===slot?' active-filter':'')
+        cell.title=tSb('clickSlotHint')
         const lbl=tSb('slots.'+slot)+(item?` · ${tSb('tierLabel',{t:TIER_ROMAN[item.tier]})}`:'')+(isNative?' ★':'')
         cell.innerHTML=iconImgHtml(item,slot)+
           `<div class="sb-slot-body">`+
@@ -354,27 +408,65 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
         if(item){
           const ub=document.createElement('button');ub.type='button';ub.className='sb-slot-act'
           ub.textContent=tSb('unequip')
-          ub.onclick=()=>{click();unequipHeroSlot(sb,cur.uid,slot);persistSandbox();render()}
+          ub.onclick=e=>{e.stopPropagation();click();unequipHeroSlot(sb,cur.uid,slot);persistSandbox();render()}
           cell.querySelector('.sb-slot-body').append(ub)
         }
+        cell.onclick=()=>{click();slotFilter=slotFilter===slot?null:slot;render()}
         slotsGrid.append(cell)
       }
       ins.append(slotsGrid)
 
-      // Quick-equip Stash items right below paperdoll
+      // Matching Stash items right below paperdoll — with Native + Upgrade highlights & inline comparison!
       if(sb.stash.length){
-        const qHead=document.createElement('div');qHead.className='sb-slot-lbl';qHead.textContent=tSb('quickEquipTitle')
+        const qHead=document.createElement('div');qHead.className='sb-quick-head'
+        const qTitle=document.createElement('span');qTitle.className='sb-slot-lbl'
+        qTitle.textContent=tSb('quickEquipTitle')+(slotFilter?' · '+(slotFilter==='weapon'?tSb('filterWeapons'):tSb('slots.'+slotFilter)):'')
+        const qFilters=document.createElement('div');qFilters.className='sb-filter-group'
+        for(const [k,lbl] of [['all',tSb('filterAll')],['native',tSb('filterNative')],['upgrade',tSb('filterUpgrades')]]){
+          const b=document.createElement('button');b.type='button';b.className='sb-lv'
+          b.textContent=lbl;b.setAttribute('aria-pressed',String(squadFilter===k))
+          b.onclick=()=>{click();squadFilter=k;render()}
+          qFilters.append(b)
+        }
+        if(slotFilter){
+          const clr=document.createElement('button');clr.type='button';clr.className='sb-lv'
+          clr.textContent=tSb('slotFilterClear')
+          clr.onclick=()=>{click();slotFilter=null;render()}
+          qFilters.append(clr)
+        }
+        qHead.append(qTitle,qFilters)
         ins.append(qHead)
+
+        let list=sb.stash.filter(it=>{
+          if(slotFilter==='weapon'&&it.kind!=='weapon')return false
+          if(slotFilter&&slotFilter!=='weapon'&&it.slot!==slotFilter)return false
+          const ev=evaluateItemForHero(cur,it)
+          if(squadFilter==='native'&&!ev.isNative)return false
+          if(squadFilter==='upgrade'&&!ev.isUpgrade)return false
+          return true
+        })
+        list=sortItemsForHero(list,cur)
+
         const quick=document.createElement('div');quick.className='sb-items-grid'
-        const sorted=sb.stash.slice().sort((a,b)=>(b.tier||1)-(a.tier||1)).slice(0,6)
-        for(const item of sorted){
-          const ic=document.createElement('div');ic.className='sb-item-card'+(item.tier>=5?' high':'')
-          ic.innerHTML=`<div class="sb-item-row">${iconImgHtml(item)}<div class="sb-item-info"><div class="sb-item-top"><span class="sb-item-name">${esc(itemName(item))}</span><span class="sb-tier">${esc(tSb('tierLabel',{t:TIER_ROMAN[item.tier||1]}))}</span></div><div class="sb-item-meta">${esc(itemStatsText(item))}</div></div></div>`
+        for(const item of list){
+          const ev=evaluateItemForHero(cur,item)
+          const sellVal=Math.max(8,Math.round((item.price||20)*.48))
+          const ic=document.createElement('div')
+          ic.className='sb-item-card'+(ev.isUpgrade?' upgrade':ev.isNative?' native':'')+(item.tier>=5?' high':'')
+          ic.innerHTML=`<div class="sb-item-row">${iconImgHtml(item)}<div class="sb-item-info">`+
+            `<div class="sb-item-top"><span class="sb-item-name">${esc(itemName(item))}</span><span class="sb-tier">${esc(tSb('tierLabel',{t:TIER_ROMAN[item.tier||1]}))}</span></div>`+
+            `${badgesHtml(ev)}`+
+            `<div class="sb-item-meta">${esc(itemStatsText(item))}</div>`+
+            `${comparisonHtml(cur,item,ev)}`+
+            `</div></div>`
           const acts=document.createElement('div');acts.className='sb-item-acts'
           const eb=document.createElement('button');eb.type='button';eb.className='sb-btn'
           eb.textContent=tSb('equip')
           eb.onclick=()=>{click();equipStashItem(sb,cur.uid,item.id);persistSandbox();render()}
-          acts.append(eb);ic.append(acts);quick.append(ic)
+          const sbBtn=document.createElement('button');sbBtn.type='button';sbBtn.className='sb-btn sell'
+          sbBtn.textContent=tSb('sell',{n:sellVal})
+          sbBtn.onclick=()=>{click();sellStashItem(sb,item.id);persistSandbox();render()}
+          acts.append(eb,sbBtn);ic.append(acts);quick.append(ic)
         }
         ins.append(quick)
       }
@@ -384,29 +476,26 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
   }
 
   function renderStash(sb,body){
-    const cur=selectedHero(sb),lang=getLang()
+    const cur=selectedHero(sb)
     const bar=document.createElement('div');bar.className='sb-filters'
     const fg=document.createElement('div');fg.className='sb-filter-group'
-    for(const [k,lbl] of [['all',tSb('filterAll')],['weapon',tSb('filterWeapons')],['armor',tSb('filterArmor')]]){
+    for(const [k,lbl] of [['all',tSb('filterAll')],['weapon',tSb('filterWeapons')],['armor',tSb('filterArmor')],['native',tSb('filterNative')],['upgrade',tSb('filterUpgrades')]]){
       const b=document.createElement('button');b.type='button';b.className='sb-lv'
       b.textContent=lbl;b.setAttribute('aria-pressed',String(stashFilter===k))
       b.onclick=()=>{click();stashFilter=k;render()}
       fg.append(b)
     }
-    bar.append(fg)
-    // Hero target switcher right in Stash so you can equip any hero without switching tabs!
-    const hg=document.createElement('div');hg.className='sb-filter-group'
-    for(const h of sb.roster){
-      const b=document.createElement('button');b.type='button';b.className='sb-lv'
-      b.textContent=(lang==='ru'?h.names.ru:h.names.en).split(' ')[0]
-      b.setAttribute('aria-pressed',String(cur?.uid===h.uid))
-      b.onclick=()=>{click();selectedUid=h.uid;render()}
-      hg.append(b)
-    }
-    bar.append(hg)
+    bar.append(fg,buildHeroSelect(sb,tSb('stashHeroLabel')))
     body.append(bar)
 
-    const items=sb.stash.filter(x=>stashFilter==='all'||x.kind===stashFilter).sort((a,b)=>(b.tier||1)-(a.tier||1))
+    let items=sb.stash.filter(x=>{
+      if(stashFilter==='weapon')return x.kind==='weapon'
+      if(stashFilter==='armor')return x.kind==='armor'
+      if(stashFilter==='native')return evaluateItemForHero(cur,x).isNative
+      if(stashFilter==='upgrade')return evaluateItemForHero(cur,x).isUpgrade
+      return true
+    })
+    items=sortItemsForHero(items,cur)
     if(!items.length){
       const empty=document.createElement('div');empty.className='sb-panel'
       empty.innerHTML=`<p class="sb-hidden-hint" style="margin:0">${esc(tSb('emptyStash'))}</p>`
@@ -414,14 +503,20 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
     }
     const grid=document.createElement('div');grid.className='sb-items-grid'
     for(const item of items){
-      const card=document.createElement('div');card.className='sb-item-card'+(item.tier>=5?' high':'')
+      const ev=evaluateItemForHero(cur,item)
+      const card=document.createElement('div')
+      card.className='sb-item-card'+(ev.isUpgrade?' upgrade':ev.isNative?' native':'')+(item.tier>=5?' high':'')
       const sellVal=Math.max(8,Math.round((item.price||20)*.48))
-      card.innerHTML=`<div class="sb-item-row">${iconImgHtml(item)}<div class="sb-item-info"><div class="sb-item-top"><span class="sb-item-name">${esc(itemName(item))}</span><span class="sb-tier">${esc(tSb('tierLabel',{t:TIER_ROMAN[item.tier||1]}))}</span></div><div class="sb-item-meta">${esc(itemStatsText(item))}</div></div></div>`
+      card.innerHTML=`<div class="sb-item-row">${iconImgHtml(item)}<div class="sb-item-info">`+
+        `<div class="sb-item-top"><span class="sb-item-name">${esc(itemName(item))}</span><span class="sb-tier">${esc(tSb('tierLabel',{t:TIER_ROMAN[item.tier||1]}))}</span></div>`+
+        `${badgesHtml(ev)}`+
+        `<div class="sb-item-meta">${esc(itemStatsText(item))}</div>`+
+        `${comparisonHtml(cur,item,ev)}`+
+        `</div></div>`
       const acts=document.createElement('div');acts.className='sb-item-acts'
       if(cur){
-        const hFirst=(lang==='ru'?cur.names.ru:cur.names.en).split(' ')[0]
         const eb=document.createElement('button');eb.type='button';eb.className='sb-btn'
-        eb.textContent=tSb('equipOn',{name:hFirst})
+        eb.textContent=tSb('equip')
         eb.onclick=()=>{click();equipStashItem(sb,cur.uid,item.id);persistSandbox();render()}
         acts.append(eb)
       }
@@ -457,25 +552,54 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
     body.append(grid)
   }
 
+  // Deterministic Buyer-First Shop: Tier = 1 + floor(hero.level / 5), zero random junk!
+  // Shows all 3 class weapon profiles + all 5 native armor slots for the selected hero.
   function renderShop(sb,body){
-    const top=document.createElement('div');top.className='sb-filters'
-    const ref=document.createElement('button');ref.type='button';ref.className='sb-btn'
-    ref.textContent=tSb('refresh',{n:25});ref.disabled=sb.gold<25
-    ref.onclick=()=>{if(sb.gold>=25){click();sb.gold-=25;rollShop(sb);persistSandbox();render()}}
-    top.append(ref);body.append(top)
+    const cur=selectedHero(sb)
+    if(!cur)return
+    const catalog=shopCatalogForHero(cur)
+    const prefList=catalog.prefWeights.map(w=>tSb('weights.'+w)).join(', ')
 
-    const grid=document.createElement('div');grid.className='sb-items-grid'
-    for(const offer of (sb.shop||[])){
-      const item=offer.item
-      const card=document.createElement('div');card.className='sb-item-card'+(item.tier>=5?' high':'')
-      card.innerHTML=`<div class="sb-item-row">${iconImgHtml(item)}<div class="sb-item-info"><div class="sb-item-top"><span class="sb-item-name">${esc(itemName(item))}</span><span class="sb-tier">${esc(tSb('tierLabel',{t:TIER_ROMAN[item.tier||1]}))}</span></div><div class="sb-item-meta">${esc(itemStatsText(item))}</div></div></div>`
-      const acts=document.createElement('div');acts.className='sb-item-acts'
-      const bb=document.createElement('button');bb.type='button';bb.className='sb-btn'
-      bb.textContent=tSb('buy',{n:offer.cost});bb.disabled=sb.gold<offer.cost
-      bb.onclick=()=>{click();if(buyFromShop(sb,offer.id)){persistSandbox();render()}}
-      acts.append(bb);card.append(acts);grid.append(card)
+    const head=document.createElement('div');head.className='sb-shop-head'
+    const buyer=document.createElement('div');buyer.className='sb-shop-buyer'
+    const port=document.createElement('div');port.className='sb-port sm'
+    port.setAttribute('style',sandboxPortraitStyle(heroPortraitIndex(cur)))
+    buyer.append(port,buildHeroSelect(sb,tSb('shopBuyerLabel')))
+    const rule=document.createElement('div');rule.className='sb-hidden-hint'
+    rule.textContent=tSb('shopTierRule',{tier:TIER_ROMAN[catalog.tier]})
+    head.append(buyer,rule)
+    body.append(head)
+
+    function renderSection(title,offers){
+      const sec=document.createElement('div');sec.className='sb-shop-sec'
+      const h3=document.createElement('h3');h3.textContent=title
+      sec.append(h3)
+      const grid=document.createElement('div');grid.className='sb-items-grid'
+      for(const {item,cost} of offers){
+        const ev=evaluateItemForHero(cur,item)
+        const card=document.createElement('div')
+        card.className='sb-item-card'+(ev.isUpgrade?' upgrade':' native')+(item.tier>=5?' high':'')
+        card.innerHTML=`<div class="sb-item-row">${iconImgHtml(item)}<div class="sb-item-info">`+
+          `<div class="sb-item-top"><span class="sb-item-name">${esc(itemName(item))}</span><span class="sb-tier">${esc(tSb('tierLabel',{t:TIER_ROMAN[item.tier]}))}</span></div>`+
+          `${badgesHtml(ev)}`+
+          `<div class="sb-item-meta">${esc(itemStatsText(item))}</div>`+
+          `${comparisonHtml(cur,item,ev)}`+
+          `</div></div>`
+        const acts=document.createElement('div');acts.className='sb-item-acts'
+        const bEq=document.createElement('button');bEq.type='button';bEq.className='sb-btn'
+        bEq.textContent=tSb('buyEquip',{n:cost});bEq.disabled=sb.gold<cost
+        bEq.onclick=()=>{click();if(buyCatalogItem(sb,cur.uid,item,cost,true)){persistSandbox();render()}}
+        const bSt=document.createElement('button');bSt.type='button';bSt.className='sb-btn sell'
+        bSt.textContent=tSb('buyToStash');bSt.disabled=sb.gold<cost
+        bSt.onclick=()=>{click();if(buyCatalogItem(sb,cur.uid,item,cost,false)){persistSandbox();render()}}
+        acts.append(bEq,bSt);card.append(acts);grid.append(card)
+      }
+      sec.append(grid)
+      body.append(sec)
     }
-    body.append(grid)
+
+    renderSection(tSb('shopWeaponsTitle'),catalog.weapons)
+    renderSection(tSb('shopArmorsTitle',{list:prefList}),catalog.armors)
   }
 
   function openPromote(sb,uid){
@@ -510,9 +634,7 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackT
     $('#promoteModal').hidden=false
   }
 
-  // Wire persistent header buttons
-  $('#sbBack').onclick=()=>{click();onBackToTitle()}
-  $('#sbReset').onclick=()=>{click();onRequestReset()}
+  $('#sbSettings').onclick=()=>{click();onOpenSettings()}
   $('#promoteClose').onclick=()=>{click();$('#promoteModal').hidden=true;promoteUid=null}
 
   return {render,setTab,closePromote:()=>{$('#promoteModal').hidden=true;promoteUid=null}}

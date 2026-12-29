@@ -113,25 +113,25 @@ const higher=(slot,key,base)=>ranks[slot].indexOf(key)>ranks[slot].indexOf(base)
 function dropRoll(seed,a,b,salt){
   let h=(seed^Math.imul(a+1,374761393)^Math.imul(b+1,668265263)^salt)>>>0
   h=Math.imul(h^(h>>>13),1274126177)>>>0
-  return (h^(h>>>16))/4294967296
+  return ((h^(h>>>16))>>>0)/4294967296
 }
 
 export function drops(u,seed=0,tick=0){
-  // Sandbox mode humanoid 50% intact armor drop + weapon drop -> goes into bagDrops (must be physically picked up!)
+  // Sandbox mode humanoid drop: 25% per humanoid (35% on loot maps, 100% on boss) to drop 1 intact
+  // worn armor piece (+15% weapon drop, 100% on boss). Must be physically picked up to extract!
   if(u.duty?.armorPieces||u.duty?.humanoid||parseSandboxWeapon(u.gear.melee)||parseSandboxWeapon(u.gear.ranged)){
     const bagDrops=[]
-    const chance=u.duty?.armorDropChance??.50
+    const chance=u.duty?.armorDropChance??.25
     if(u.duty?.humanoid&&u.duty?.armorPieces){
-      ARMOR_SLOTS.forEach((slot,idx)=>{
-        const piece=u.duty.armorPieces[slot]
-        if(piece&&dropRoll(seed,u.id,tick+idx,0x4a1f)<chance){
-          bagDrops.push({...piece,id:`drop_${u.id}_${slot}_${tick}`})
-        }
-      })
+      const worn=ARMOR_SLOTS.filter(s=>u.duty.armorPieces[s])
+      if(worn.length&&(u.boss||dropRoll(seed,u.id,tick,0x4a1f)<chance)){
+        const pick=worn[Math.floor(dropRoll(seed,u.id,tick,0x91e3)*worn.length)]
+        bagDrops.push({...u.duty.armorPieces[pick],id:`drop_${u.id}_${pick}_${tick}`})
+      }
     }
     const wKey=u.gear.ranged||u.gear.melee
     const parsed=parseSandboxWeapon(wKey)
-    if(parsed&&dropRoll(seed,u.id,tick,0x7c29)<(u.boss?1:.35)){
+    if(parsed&&dropRoll(seed,u.id,tick,0x7c29)<(u.boss?1:.15)){
       const w=makeWeaponItem(parsed.cat,parsed.tier)
       w.id=`drop_w_${u.id}_${tick}`
       bagDrops.push(w)
