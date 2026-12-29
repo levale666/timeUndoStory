@@ -1,10 +1,11 @@
-import {landscape,atlases} from './scenery.mjs'
-import {WIDTH,HEIGHT,ISO,clamp,living,closest,pose,TYPES,visible} from './world.mjs'
-import {upgrade,gearLine} from './gear.mjs'
+import {landscape,atlases,CHEST_BOX,CRYPT_SHEET,clearScenery} from './scenery.mjs'
+import {WIDTH,HEIGHT,ISO,clamp,living,closest,pose,TYPES,visible,currentBiome,unloadLand} from './world.mjs'
+import {bakeBiomeMask} from './land.mjs'
+import {upgrade,gearLine,itemTile,RELICS} from './gear.mjs'
 import {batch} from './batch.mjs'
 import {effects} from './effects.mjs'
 
-const PI=Math.PI,full=PI*2,white=0xffffff,red=0xe52c1a,ice=0x6afafa,gold=0xffc977
+const PI=Math.PI,full=PI*2,white=0xffffff,red=0xe52c1a,ice=0x6afafa,gold=0xffc977,relicGold=0xffe07d
 const FADE_TICKS=14,RESCUE_FADE_TICKS=22,LISTEN_MS=3200
 const folder=new URL('../assets/',import.meta.url)
 async function load(name){
@@ -18,15 +19,36 @@ async function index(i){
   if(!res.ok)throw Error('Atlas '+i)
   return res.json()
 }
-export async function createScene(canvas,interrupt){
+function blankPixel(){
+  const c=document.createElement('canvas');c.width=c.height=2;return c
+}
+export async function createScene(canvas,interrupt,map=null){
   const {canvas:fx,tiles}=effects()
-  const [maps,models,frames]=await Promise.all([
-    Promise.all(['moor',...atlases,'earth','biomes','ash'].map(load)),Promise.all(TYPES.map((_,i)=>load('unit-'+i))),Promise.all(TYPES.map((_,i)=>index(i)))
+  const isCrypt=map?.layout?.biome==='crypt'
+  // Load only the unit models actually needed for this chapter (all 8 heroes + chapter monster kinds).
+  const needed=new Set([0,1,2,7,8,9,10,11])
+  if(map?.jobs?.length)for(const j of map.jobs)needed.add(j.kind)
+  else for(let i=0;i<TYPES.length;i++)needed.add(i)
+
+  const groundName=isCrypt?'crypt-floor':'moor'
+  const biomeTask=map?.layout?Promise.resolve(bakeBiomeMask(map.layout)):load('biomes')
+  const [groundImg,atlasImgs,earthImg,biomeImg,ashImg,cryptPropsImg,models,frames]=await Promise.all([
+    load(groundName),
+    Promise.all(atlases.map(load)),
+    load(isCrypt?'crypt-floor':'earth'),
+    biomeTask,
+    load('ash'),
+    load('crypt-props'),
+    Promise.all(TYPES.map((_,i)=>needed.has(i)?load('unit-'+i):Promise.resolve(blankPixel()))),
+    Promise.all(TYPES.map((_,i)=>needed.has(i)?index(i):Promise.resolve(null)))
   ])
-  const sheets=[maps[0],fx,...models.slice(0,7),...maps.slice(1),...models.slice(7)]
+  // Slot map: 0=ground, 1=fx, 2..8=unit-0..6, 9..12=wood/ruins/outpost/crags,
+  // 13=earth/stone2, 14=biomeMask, 15=ash, 16..24=unit-7..15, 25=CRYPT_SHEET (crypt-props & chests).
+  const sheets=[groundImg,fx,...models.slice(0,7),...atlasImgs,earthImg,biomeImg,ashImg,...models.slice(7),cryptPropsImg]
   const sheet=kind=>kind<7?2+kind:16+kind-7
-  const restore=ok=>{if(ok){gpu=batch(canvas,sheets,restore)}else interrupt()}
-  let gpu=batch(canvas,sheets,restore),zoom=1,zoomGoal=1,marker=null,focus=-1
+  const restore=ok=>{if(ok){gpu=batch(canvas,sheets,restore);gpu.configure(WIDTH/1536,currentBiome==='crypt')}else interrupt()}
+  let gpu=batch(canvas,sheets,restore),zoom=1,zoomGoal=1,marker=null,focus=-1,disposed=false
+  gpu.configure(WIDTH/1536,isCrypt)
   const still=matchMedia('(prefers-reduced-motion: reduce)')
   let followX=0,followY=0,kickX=0,kickY=0
   let parts=[],bodies=[],damages=[],trails=[],impacts=[],rescues=[],quality=1
@@ -38,20 +60,28 @@ export async function createScene(canvas,interrupt){
   const rect=(x,y,w,h,c,a)=>sprite('rect',x,y,w,h,c,a)
   let lastGear=''
   function loadout(c,u){
-    const gear=gearLine(u)
+    const gear=gearLine(u).filter(k=>itemTile(k)&&tiles[itemTile(k)])
     const key=gear.join('/')
     if(lastGear===key)return
     lastGear=key
     const ctx=c.getContext('2d')
     ctx.clearRect(0,0,c.width,c.height)
     gear.forEach((name,i)=>{
+      const tile=itemTile(name),isRelic=RELICS.has(name)
       ctx.drawImage(fx,...tiles.slot,76*i,0,76,76)
+      if(isRelic){
+        ctx.save()
+        ctx.strokeStyle='#ffd975';ctx.lineWidth=3
+        ctx.strokeRect(76*i+6,6,64,64)
+        ctx.restore()
+      }
       ctx.save();ctx.translate(76*i+38,38);ctx.rotate(i?0:.56)
-      ctx.drawImage(fx,...tiles[name],-26,-26,52,52)
+      ctx.drawImage(fx,...tiles[tile],-26,-26,52,52)
       ctx.restore()
     })
   }
   function resize(){
+    if(disposed)return
     const ratio=Math.min(1.7,devicePixelRatio,Math.sqrt(2390000/(innerWidth*innerHeight)))*quality
     const w=Math.round(innerWidth*ratio),h=Math.round(innerHeight*ratio)
     if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
@@ -67,8 +97,6 @@ export async function createScene(canvas,interrupt){
     zoom+=(zoomGoal-zoom)*(snap||still.matches?1:1-Math.exp(-dt*.018))
     if(Math.abs(zoom-zoomGoal)<.0001)zoom=zoomGoal
     extent()
-    // Follow the hero in world coordinates, then apply the current zoom.
-    // Never interpolate the screen corner against a different viewport size.
     followX+=(p.px+(p.x-p.px)*f-followX)*alpha
     followY+=(p.py+(p.y-p.py)*f-followY)*alpha
     cam.x=clamp(followX-.46*cam.w+(still.matches?0:kickX),0,WIDTH-cam.w)
@@ -97,13 +125,19 @@ export async function createScene(canvas,interrupt){
     const t=w.tick
     for(const e of w.events){
       const u=w.actors[e.who],from=w.actors[e.from]
-      if(!u.hero&&!visible(w.player,u))continue
+      if(e.kind==='chest'){
+        rescues.push({x:e.x,y:e.y,t,dur:28})
+        burst(e.x,e.y-34,t,28,0xffe07d,true,0,1.25)
+        burst(e.x,e.y-24,t,16,0xfff7dc,true,0,.9)
+        continue
+      }
+      if(!u||(!u.hero&&!visible(w.player,u)))continue
       if(e.kind==='block'){
         burst(e.x,e.y-33,t,7,0xe9eeff,true,e.angle,.74)
         u.blockAt=t;u.parried=e.parry
       }else if(e.kind==='loot'){
         u.found=t;u.find=e.key
-        burst(e.x,e.y-28,t,9,gold,true)
+        burst(e.x,e.y-28,t,RELICS.has(e.key)?18:9,RELICS.has(e.key)?relicGold:gold,true)
       }else if(e.kind==='heal'){
         u.healAt=t
         burst(e.x,e.y-35,t,14,e.feast?0xf53349:0x50f59c,true)
@@ -111,7 +145,7 @@ export async function createScene(canvas,interrupt){
         if(e.feast)burst(from.x,from.y-20,t,18,0xc32645,true)
       }else if(e.kind==='curse')burst(e.x,e.y-32,t,11,0xcca2ff,true)
       else if(e.kind==='death'){
-        burst(e.x,e.y-19,t,15,0x830f08,false,u.angle+PI)
+        burst(e.x,e.y-19,t,15,u.kind===12?0xd6d2c2:0x830f08,false,u.angle+PI)
       }else if(e.kind==='saved'){
         if(e.rescued){
           rescues.push({x:e.x,y:e.y,t,dur:26})
@@ -128,9 +162,9 @@ export async function createScene(canvas,interrupt){
         if(u.kind===2)burst(u.x+Math.cos(u.angle)*24,u.y-37,t,18,ice,true,u.angle)
       }else if(e.kind==='hit'){
         const magic=e.arm.magic,strong=u.dead||e.crit
-        const a=Math.atan2(Math.sin(e.angle)*.67,Math.cos(e.angle)),color=magic?ice:u.hero?0xff8047:gold
+        const a=Math.atan2(Math.sin(e.angle)*.67,Math.cos(e.angle)),color=magic?(e.arm.key==='hex'?0xd070ff:ice):u.hero?0xff8047:gold
         impacts.push({x:u.x-Math.cos(a)*9,y:u.y-31-Math.sin(a)*7,t,a,color,force:strong?1.38:from.hero?1:.8})
-        burst(u.x,u.y-25,t,10,magic?ice:0x8f160c,magic,e.angle)
+        burst(u.x,u.y-25,t,10,magic?color:u.kind===12?0xd6d2c2:0x8f160c,magic,e.angle)
         burst(u.x,u.y-29,t,strong?10:6,color,true,e.angle,strong?1.32:.88)
         const group=damages.find(p=>p.id===u.id&&t-p.t<10)
         if(group){
@@ -141,10 +175,10 @@ export async function createScene(canvas,interrupt){
           const x=u.x+(u.hero?-12:12)
           let y=u.y-(u.hero?107:84)
           for(const p of damages)if(Math.abs(p.x-x)<39&&Math.abs(p.y-y)<26)y-=24
-          damages.push({id:u.id,x,y,t,amount:String(e.dmg),c:e.crit?0xff3314:u.hero?0xff704c:magic?ice:0xffedbc,crit:e.crit})
+          damages.push({id:u.id,x,y,t,amount:String(e.dmg),c:e.crit?0xff3314:u.hero?0xff704c:magic?color:0xffedbc,crit:e.crit})
         }
         if(u===w.player||from===w.player){
-          const f=strong?6.7:u.hero?4.4:from.kind===0?3.1:1.85
+          const f=strong?6.7:u.hero?4.4:from.kind===0||from.kind===14?3.4:1.85
           kickX=clamp(kickX*.3+f*Math.cos(a),-8,8)
           kickY=clamp(kickY*.3+f*Math.sin(a),-7,7)
         }
@@ -163,7 +197,6 @@ export async function createScene(canvas,interrupt){
     const dir=(Math.round(16*u.angle/full)+16)%16
     let frame=frames[u.kind][pose(u,u.dead?t+fall:t)*16+dir]
     const n=u.type.size*(u.hero?1.07:1.08),elapsed=t-u.hitAt
-    // Displace the rendered pose only. Foot position and reach stay in the simulation.
     const age=elapsed+fall,hit=clamp(age/5,0,1)
     const recoil=(u.hitCrit?14:9)*Math.sin(Math.PI*Math.sqrt(hit))*(1-hit*.45)
     const swing=u.attack&&!u.dead?(t-u.attack.at)/u.attack.arm.wind:2
@@ -177,9 +210,9 @@ export async function createScene(canvas,interrupt){
   function under(b,t,w){
     const {u,x,y,left,frame,width,height,vanish}=b,ghost=u.hero&&u!==w.player,vis=(1-vanish)**1.35
     if(vis<=.01)return
-    if(u.dead)sprite('stain',x-Math.cos(u.angle)*21,y-Math.sin(u.angle)*10,92,58,0x510702,.76)
+    if(u.dead)sprite('stain',x-Math.cos(u.angle)*21,y-Math.sin(u.angle)*10,92,58,u.kind===12?0x3a3730:0x510702,.76)
     const a=(u.dead?.57:.83)*vis
-    sprite('shadow',x,y+2,u.dead?93:77,34,0x090507,a)
+    sprite('shadow',x,y+2,(u.dead?93:77)*u.type.size/.82,34*u.type.size/.82,0x090507,a)
     if(u.dead)return
     gpu.draw(sheet(u.kind),left+12,y-8,width,height*.48,frame,0,.35*vis,0,0,0,24)
     if(u.step>.05){
@@ -196,40 +229,45 @@ export async function createScene(canvas,interrupt){
         sprite('glow',x,y-42-vanish*18,92*(1+vanish*.3),180*(1+vanish*.4),beam,(u.rescued?.65:.38)*vis,1)
       }
     }else if(u.id===focus||u.id===w.player.target){
-      sprite('ring',x,y,66,40,red,1,1)
-      sprite('glow',x,y,104,54,red,.46,1)
+      sprite('ring',x,y,66,40,u.optional?0xffb83d:red,1,1)
+      sprite('glow',x,y,104,54,u.optional?0xffb83d:red,.46,1)
     }
   }
   function equipped(b,front){
     const {u,left,top,n,frame:f}=b
     if(u.dead)return
     const x=left-f[4]*n,y=top-f[5]*n,a=u.arm
+    const wTile=itemTile(a.key),wTint=RELICS.has(a.key)?relicGold:white
     const rx=x+f[9]*n,ry=y+f[10]*n,lx=x+f[15]*n,ly=y+f[16]*n
-    if(f[11]===front&&!a.key.endsWith('bow')){
+    if(wTile&&f[11]===front&&!wTile.endsWith('bow')){
       if(a.magic){
         const angle=u.attack?.id>=0?.54*Math.cos(u.angle):.13*Math.cos(u.angle)
         const len=n*87,tx=rx+Math.sin(angle)*len*.12,ty=ry-Math.cos(angle)*len*.12
-        sprite(a.key,tx,ty,n*60,len,white,1,0,angle)
-        glow(tx+Math.sin(angle)*len*.38,ty-Math.cos(angle)*len*.38,36,
-          a.key==='staff'?ice:a.key==='charm'?0xe196ff:a.key==='cross'?0x64ffaf:0xff6e3a,u.attack?.91:.52)
-      }else if(a.mode==='shot')sprite(a.key,rx,ry-4,a.key==='stone'?12:29,a.key==='stone'?12:32)
+        sprite(wTile,tx,ty,n*60,len,wTint,1,0,angle)
+        const gCol=a.key==='relicStaff'?0xffe37a:a.key==='staff'?ice:a.key==='hex'?0xc855ff:a.key==='charm'?0xe196ff:a.key==='cross'?0x64ffaf:0xff6e3a
+        glow(tx+Math.sin(angle)*len*.38,ty-Math.cos(angle)*len*.38,a.key==='relicStaff'?44:36,gCol,u.attack?.91:.55)
+      }else if(a.mode==='shot')sprite(wTile,rx,ry-4,a.key==='stone'?12:29,a.key==='stone'?12:32,wTint)
       else{
         const dx=(f[12]-f[9])*n,dy=(f[13]-f[10])*n
-        const m=Math.max(.49,Math.hypot(dx,dy)/(n*49)),length=n*(a.key==='stick'?44:a.key==='spear'?111:a.key==='rapier'?81:61)*m
+        const m=Math.max(.49,Math.hypot(dx,dy)/(n*49)),length=n*(a.key==='stick'?44:a.key==='spear'?111:a.key==='rapier'?81:a.key==='maul'?88:61)*m
         const angle=Math.atan2(dy,dx)+PI*.5
-        sprite(a.key,rx+Math.sin(angle)*length*(a.key==='spear'?.18:.32),ry-Math.cos(angle)*length*(a.key==='spear'?.18:.32),n*48,length,white,1,0,angle)
+        sprite(wTile,rx+Math.sin(angle)*length*(a.key==='spear'?.18:.32),ry-Math.cos(angle)*length*(a.key==='spear'?.18:.32),n*(a.key==='maul'?58:48),length,wTint,1,0,angle)
       }
     }
     if(f[17]===front){
       if(u.gear.doll){sprite('doll',lx,ly,32*n,38*n);glow(lx,ly,38,0x99ff84,.47)}
-      if(a.key.endsWith('bow'))sprite(a.key,lx,ly,60*n,(a.key==='longbow'?102:80)*n,white,1,0,Math.cos(u.angle)>.01?.12:PI-.12)
+      if(wTile&&wTile.endsWith('bow'))sprite(wTile,lx,ly,60*n,(wTile==='longbow'?102:80)*n,wTint,1,0,Math.cos(u.angle)>.01?.12:PI-.12)
       const key=u.gear.shield
       if(key){
-        const r=(key==='kite'?61:key==='medium'?53:key==='small'?45:33)*n
-        sprite(key,lx,ly,r*(.64+.36*Math.abs(Math.sin(u.angle))),r)
+        const sTile=itemTile(key),sTint=RELICS.has(key)?relicGold:white
+        const r=(key==='tower'?66:key==='kite'?61:key==='medium'?53:key==='small'?45:33)*n
+        sprite(sTile,lx,ly,r*(.64+.36*Math.abs(Math.sin(u.angle))),r,sTint)
       }
     }
-    if(front&&u.gear.helmet&&u.kind!==6)sprite('helmet',x+f[6]*n,y+(f[7]-6)*n,28*n,24*n)
+    if(front&&u.gear.helmet&&u.kind!==6){
+      const hTile=itemTile(u.gear.helmet),hTint=RELICS.has(u.gear.helmet)?relicGold:white
+      sprite(hTile,x+f[6]*n,y+(f[7]-6)*n,28*n,24*n,hTint)
+    }
   }
   function body(b,t,w){
     const {u,x,y,left,top,frame,width,height,vanish}=b
@@ -245,12 +283,13 @@ export async function createScene(canvas,interrupt){
     if(t-u.healAt<12)glow(x,y-30,131,u.healTint,(12-t+u.healAt)*.066*vis)
     if(u.primed)glow(x,y-37,115,0xf62144,.59*vis)
     if(u.slowUntil>t)sprite('crest',x,y,81,46,0xcd72fc,.88*vis,1,t*.014)
-    if(u.kind===2){
+    if(u.kind===2||u.kind===15){
       const p=u.angle,dx=Math.cos(p),dy=Math.sin(p)
       const bright=(u.attack?1:.56)*vis
+      const orbCol=u.kind===15?0xc855ff:0x39fafa
       for(const s of [-1,1]){
         const a=x+dx*19+s*dy*15,b=y-40+dy*13-s*dx*10
-        glow(a,b,29,0x39fafa,bright)
+        glow(a,b,29,orbCol,bright)
       }
     }
     if(ghost){
@@ -262,29 +301,53 @@ export async function createScene(canvas,interrupt){
       }
     }
   }
+  function drawChest(c,t){
+    const w=88,h=w*CHEST_BOX[3]/CHEST_BOX[2]
+    const x=c.x,y=c.y,open=Boolean(c.opened)
+    sprite('shadow',x,y+2,92,36,0x090507,.65)
+    if(!open){
+      const pulse=.46+.16*Math.sin(t*.12)
+      glow(x,y-28,140,0xffcf5c,pulse)
+      sprite('ring',x,y,80,46,0xffdc7a,.78,1)
+    }
+    gpu.draw(CRYPT_SHEET,x-w*.5,y-h*CHEST_BOX[4],w,h,CHEST_BOX,open?0x7c7468:0xfff6dc,open?.68:1)
+    if(!open){
+      for(let j=0;j<4;j++){
+        const f=(t*.024+j*.25)%1
+        sprite('star',x+Math.sin(j*11+f*4)*26,y-26-f*56,10,12,0xffe891,(1-f)*.9,1)
+      }
+    }
+  }
   function overhead(b,t,w,dense){
     const {u,x,y,vanish}=b,ghost=u.hero&&u!==w.player,head=y-(u.hero?94:84)*u.type.size
     if(vanish>.15)return
     const item=!u.hero&&upgrade(u,w.player)
+    const itemIcon=item?itemTile(item):null
     if(u.dead){
-      if(item){
+      if(itemIcon){
         glow(x,y-10,78,gold,.68)
         sprite('socket',x,y-22,33,33)
-        sprite(item,x,y-22,20,20,white,1,0,.53)
+        sprite(itemIcon,x,y-22,20,20,RELICS.has(item)?relicGold:white,1,0,.53)
       }
       return
     }
-    if(item&&u.state!=='report'){
+    if(itemIcon&&u.state!=='report'){
       const xx=x+32,yy=head-12
       sprite('socket',xx,yy,28,28)
-      sprite(item,xx,yy,18,18,white,1,0,.53)
+      sprite(itemIcon,xx,yy,18,18,RELICS.has(item)?relicGold:white,1,0,.53)
     }
     if(t-u.found<31){
-      const yy=head-37-(t-u.found)*.89
-      sprite('socket',x,yy,39,39)
-      sprite(u.find,x,yy,26,26,white,1,0,.55)
+      const fIcon=itemTile(u.find)
+      if(fIcon){
+        const yy=head-37-(t-u.found)*.89
+        sprite('socket',x,yy,39,39)
+        sprite(fIcon,x,yy,26,26,RELICS.has(u.find)?relicGold:white,1,0,.55)
+      }
     }
-    if(t-u.blockAt<9)sprite(u.parried?'rapier':u.gear.shield||(u.gear.mail?'mail':'leather'),x-23,head-28,25,25)
+    if(t-u.blockAt<9){
+      const bKey=u.parried?'rapier':itemTile(u.gear.shield)||(u.gear.mail?'mail':'leather')
+      sprite(bKey,x-23,head-28,25,25)
+    }
     if(u.stunUntil>t){
       for(let i=0;i<3;i++){
         const a=t*.42+i*full/3
@@ -295,16 +358,19 @@ export async function createScene(canvas,interrupt){
       sprite('glow',x,head-33,51,47,0xff7e12,.58,1)
       sprite('horn',x,head-33,26,26,0xffc261,1)
     }
+    if(!u.hero&&u.optional){
+      sprite('star',x,head-23+Math.sin(t*.12)*2,13,15,0xffd066,.92,1)
+    }
     if(!u.hero||ghost){
       if(dense&&!ghost&&u.hp===u.type.hp&&u.id!==focus&&u.id!==w.player.target)return
-      const len=u.hero?47:40,xx=x-len/2,yy=head-9
+      const len=u.hero?47:u.kind===14?54:40,xx=x-len/2,yy=head-9
       const n=u.hp/u.type.hp
       rect(x,yy,len+3,6,0x1d1110,.94)
       rect(x,yy,len,3.35,0x3d1b1b,1)
       const lost=u.hitLoss/u.type.hp*clamp((10-(t-u.hitAt))/7,0,1)
       if(lost>0)rect(xx+len*(n+lost*.5),yy,len*lost,3.35,0xffdc93,.9)
-      rect(xx+len*n/2,yy,len*n,3.35,ghost?0x66cfe0:0xde3924,1)
-      rect(xx+len*n/2,yy-1,len*n,.86,ghost?white:0xff9474,.8)
+      rect(xx+len*n/2,yy,len*n,3.35,ghost?0x66cfe0:u.optional?0xe39d34:0xde3924,1)
+      rect(xx+len*n/2,yy-1,len*n,.86,ghost?white:u.optional?0xffe49c:0xff9474,.8)
       if(u.ready<100){
         rect(x,yy+4,len,2.5,0x180f0b,.95)
         rect(xx+len*u.ready/200,yy+4,len*u.ready/100,1.8,0xffcf70,1)
@@ -315,27 +381,27 @@ export async function createScene(canvas,interrupt){
     }
   }
   function resolveEffects(w,t){
-
     for(const s of w.shots){
       const v=w.actors[s.v]
       if(!v.hero&&!visible(w.player,v))continue
       const f=clamp((t-s.at)/(s.end-s.at),0,1),dx=v.x-s.x,dy=v.y-s.y
       const x=s.x+dx*f,y=s.y+dy*f-33-4*Math.sin(PI*f),a=Math.atan2(dy,dx),arrow=s.arm.key.endsWith('bow')
       if(s.arm.magic){
-        const tint=s.arm.key==='staff'?ice:s.arm.key==='charm'?0xbd6bff:0xff7939
+        const tint=s.arm.key==='relicStaff'?0xffe278:s.arm.key==='staff'?ice:s.arm.key==='hex'?0xc855ff:s.arm.key==='charm'?0xbd6bff:0xff7939
         for(let j=0;j<6;j++)glow(x-j*8*Math.cos(a),y-j*8*Math.sin(a),47-j*4,tint,.87-j*.126)
         sprite('star',x,y,21,24,white,.89,1,t)
         continue
       }
-      for(let i=0;i<7;i++)sprite('dot',x-i*6*Math.cos(a),y-i*6*Math.sin(a),17-i,3.6-i*.42,arrow?0xff6e2b:0xffdb9b,.85-i*.14,1,a)
-      if(arrow)sprite('arrow',x,y,36,36,0xffd498,1,0,a)
+      const trailCol=s.arm.key==='warbow'?0xffe588:arrow?0xff6e2b:0xffdb9b
+      for(let i=0;i<7;i++)sprite('dot',x-i*6*Math.cos(a),y-i*6*Math.sin(a),17-i,3.6-i*.42,trailCol,.85-i*.14,1,a)
+      if(arrow)sprite('arrow',x,y,36,36,s.arm.key==='warbow'?0xfff1a8:0xffd498,1,0,a)
       else{sprite('dot',x,y,9,9,0x3d2b21);sprite('dot',x,y-1,7,7,0xc6b492)}
     }
     trails=trails.filter(p=>t-p.t<5)
     for(const p of trails){
       const f=(t-p.t)/5,a=Math.atan2(Math.sin(p.angle)*.67,Math.cos(p.angle))
       const x=p.x+Math.cos(p.angle)*11,y=p.y+Math.sin(p.angle)*7
-      if(['sword','rapier','spear'].includes(p.kind))sprite('thrust',x+p.r*.54*Math.cos(p.angle),y+p.r*.36*Math.sin(p.angle),p.r*1.4,48,p.kind==='rapier'?0xffecdb:0xffad73,.92*(1-f),1,a)
+      if(['sword','runeblade','rapier','spear'].includes(p.kind))sprite('thrust',x+p.r*.54*Math.cos(p.angle),y+p.r*.36*Math.sin(p.angle),p.r*1.4,48,p.kind==='runeblade'?0xffe680:p.kind==='rapier'?0xffecdb:0xffad73,.92*(1-f),1,a)
       else sprite('slash',x,y,p.r*2.2,p.r*1.52,p.hero?0xffdf9f:0xfa8e66,(1-f)*.91,1,a+(f-.4)*1.45)
     }
     impacts=impacts.filter(p=>t-p.t<5)
@@ -375,7 +441,9 @@ export async function createScene(canvas,interrupt){
     }
     const nowMs=performance.now()
     if(nowMs<listenUntil&&living(w.player)){
-      const foe=closest(w.player,w.enemies)
+      // Prioritize required enemies when listening, falling back to any enemy if needed.
+      const required=w.enemies.filter(e=>!e.optional)
+      const foe=closest(w.player,required)||closest(w.player,w.enemies)
       const p=w.player,px=p.px+(p.x-p.px)*clamp(t-Math.floor(t),0,1),py=p.py+(p.y-p.py)*clamp(t-Math.floor(t),0,1)
       const age=(nowMs-listenAt)/LISTEN_MS,rem=1-age
       const alpha=Math.min(1,age*7)*Math.min(1,rem*3.5)
@@ -396,12 +464,15 @@ export async function createScene(canvas,interrupt){
         sprite('chevron',ax,ay,32*pulse,32*pulse,0xffefad,alpha,1,ang-PI/2)
       }
     }
-    for(let i=0;i<55;i++){
+    const crypt=currentBiome==='crypt'
+    for(let i=0;i<(crypt?34:55);i++){
       const f=(t*.0023+i*.673)%1,x=cam.x+(1783*i+Math.sin(f*4)*47)%cam.w,y=cam.y+(1247*i+1160-f*164)%cam.h
-      sprite('dot',x,y,1.4,2.5,i%3?0xff8e31:0xffe9ba,.66*Math.sin(f*PI),1,f*3)
+      const col=crypt?(i%3?0x7b92c4:0xffb85c):(i%3?0xff8e31:0xffe9ba)
+      sprite('dot',x,y,1.4,2.5,col,(crypt?.42:.66)*Math.sin(f*PI),1,f*3)
     }
   }
   function paint(w,fraction,dt,fall=0){
+    if(disposed)return
     const t=w.tick+fraction
     camera(w.player,false,dt,fraction)
     gpu.start(cam)
@@ -418,22 +489,30 @@ export async function createScene(canvas,interrupt){
     }
     bodies.sort((a,b)=>(+!!b.u.dead)-(+!!a.u.dead)||a.y-b.y)
     for(const b of bodies)under(b,t,w)
-    let count=0,j=0
+    const chests=(w.chests||[]).slice().sort((a,b)=>a.y-b.y)
+    let count=0,j=0,ci=0
     for(const b of bodies){
-      if(!b.u.dead)while(j<terrain.local.length&&terrain.local[j].y<=b.y)terrain.object(terrain.local[j++])
+      if(!b.u.dead){
+        while(j<terrain.local.length&&terrain.local[j].y<=b.y)terrain.object(terrain.local[j++])
+        while(ci<chests.length&&chests[ci].y<=b.y)drawChest(chests[ci++],t)
+      }
       body(b,t,w)
       if(living(b.u))count++
     }
     while(j<terrain.local.length)terrain.object(terrain.local[j++])
+    while(ci<chests.length)drawChest(chests[ci++],t)
     terrain.smoke()
     for(const b of bodies)if(b.u!==w.player)overhead(b,t,w,count>7)
-    overhead(bodies.find(b=>b.u===w.player),t,w,false)
+    const pb=bodies.find(b=>b.u===w.player)
+    if(pb)overhead(pb,t,w,false)
     resolveEffects(w,t+fall)
     gpu.finish()
   }
   function reset(w){
+    if(disposed)return
     parts=[];damages=[];trails=[];impacts=[];rescues=[];kickX=kickY=0;marker=null;focus=-1
-    listenUntil=listenAt=0
+    listenUntil=listenAt=0;lastGear=''
+    gpu.configure(WIDTH/1536,currentBiome==='crypt')
     resize();camera(w.player,true,0)
     paint(w,0,0)
   }
@@ -441,7 +520,17 @@ export async function createScene(canvas,interrupt){
     const now=performance.now()
     listenAt=now;listenUntil=now+LISTEN_MS
   }
-  return {cam,loadout,reset,resize,paint,consume,toMap,pick,listen,isListening:()=>performance.now()<listenUntil,hover:id=>focus=id,mark:(p,t)=>marker={...p,t},
+  // Free GPU textures, buffers, scenery cache, and terrain data when leaving a chapter.
+  function dispose(){
+    if(disposed)return
+    disposed=true
+    gpu.dispose()
+    parts=[];bodies=[];damages=[];trails=[];impacts=[];rescues=[]
+    sheets.length=0
+    clearScenery()
+    unloadLand()
+  }
+  return {cam,loadout,reset,resize,paint,consume,toMap,pick,listen,dispose,isListening:()=>performance.now()<listenUntil,hover:id=>focus=id,mark:(p,t)=>marker={...p,t},
     magnify:(delta,mode=0)=>{
       const px=delta*(mode===1?32:mode===2?130:1)
       if(Number.isFinite(px))zoomGoal=clamp(zoomGoal*Math.exp(-clamp(px,-250,250)*.00115),.77,1.82)

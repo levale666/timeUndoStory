@@ -13,7 +13,7 @@ const STORAGE_KEY='timeUndoStory.lang'
 export const LOCALES={
   en:{
     tagline:'Death will change everything',
-    metaDescription:'Isometric tactical RPG. Eight heroes, four chapters, and battles you can rewrite through time.',
+    metaDescription:'Isometric tactical RPG. Eight heroes, six chapters, dungeons, branching paths, and battles you can rewrite through time.',
     start:'Start',
     newStory:'New Campaign',
     continueBtn:'Continue',
@@ -42,12 +42,16 @@ export const LOCALES={
     enterBattle:'To Battle',
     resumeBattle:'Continue',
     nextChapter:'Next Chapter',
+    choosePath:'Choose Next Path',
     replayChapter:'Replay Chapter',
     restartChapter:'Restart Chapter',
     victory:'Chapter Cleared',
     campaignVictory:'Campaign Complete',
     villageFell:'The Village Fell',
     death:'Fallen',
+    chestOpened:'Relic Chest · Upgraded: {list}',
+    optionalTag:'Optional',
+    biomeCrypt:'Dungeon',
     loading:'Loading…',
     reload:'Reload',
     pause:'Paused',
@@ -62,7 +66,7 @@ export const LOCALES={
     ordinaryStaff:'Plain Staff',
     tortureSkill:'Torment',
     cooldownSec:'{n} s',
-    listenLabel:'Listen for nearest goblin',
+    listenLabel:'Listen for nearest enemy',
     mapLabel:'Map',
     attackLabel:'Attack',
     soundLabel:'Sound',
@@ -75,32 +79,46 @@ export const LOCALES={
     settingsTitle:'Settings',
     // Campaign Story Chain
     campaignTitle:'Story Chain',
-    campaignSub:'Complete chapters to advance. Replay any cleared chapter to rescue fallen heroes or carry over higher levels.',
+    campaignSub:'Advance through distinct regions and a branching choice after Chapter IV. Replay any cleared chapter to rescue fallen heroes, improve levels, or claim the other branch.',
     chapterLabel:'Chapter {n}',
     chapterStatusDone:'Cleared',
     chapterStatusActive:'In Progress',
     chapterStatusReady:'Available',
     chapterStatusLocked:'Locked',
-    chapterMeta:'{enemies} goblins · Lv. {min}–{max}',
+    chapterMeta:'{enemies} foes · Lv. {min}–{max}',
+    chapterMetaOpt:'{enemies} (+{opt}) · Lv. {min}–{max}',
     chapterPlay:'Enter Chapter',
     chapterContinue:'Continue Chapter',
     chapterReplay:'Replay Chapter',
     chapterApplyUpdate:'Apply Updated Squad',
-    chapterUpdatedHint:'Previous chapter was replayed with a new squad outcome — you can restart this chapter with the updated survivors and levels.',
-    chapterSurvivors:'Survivors recorded: {list}',
-    chapterFallenNote:'Fallen in prior chapter (replay earlier chapter to rescue): {list}',
+    chapterUpdatedHint:'An earlier chapter was updated — restart this chapter to apply the new survivors, levels, relics, or freed allies.',
+    chapterSurvivors:'Survivors & gear carried: {list}',
+    chapterFallenNote:'Fallen earlier (replay to rescue): {list}',
+    chapterFreedNote:'Freed allies joining: {list}',
+    chapterRelicNote:'Crypt Relics carried over',
     chapterCarryNone:'Starting squad — no prior carry-over yet.',
+    chapterBranchHint:'Pass either 5A or 5B to unlock Chapter VI — or clear both branches to combine relics and freed allies.',
+    chapterRewards:{
+      relic:'Relic Chest (+2 Gear)',
+      allies:'Frees Guard & Archer'
+    },
     chapterTitles:{
       ch1:'The Ashes',
-      ch2:'The Messenger',
-      ch3:'The Outposts',
-      ch4:'The Captain\'s Camp'
+      ch2:'Forest Road',
+      ch3:'Stone Heights',
+      ch4:'Forward Camp',
+      ch5a:'Forgotten Crypt',
+      ch5b:'Mountain Pass',
+      ch6:'The Black Citadel'
     },
     chapterDesc:{
-      ch1:'Branor faces the burning village alone at first. Hold out or fall — and a hidden ally steps from the woods to rewrite your fate.',
-      ch2:'Patrols and a goblin messenger guard the central road. Intercept the alarm with a tight three-hero squad (Blacksmith, Huntress, Mage).',
-      ch3:'Goblin officers hold the forest outposts with spells, bows, and shields. The Healer joins your four-hero squad for a true tactical test.',
-      ch4:'All twenty goblins and the Captain\'s heavily guarded camp await. Elder, Archer, Guard, and Noblewoman reinforce the final siege.'
+      ch1:'Compact burning street. Branor faces the raiders alone at first — hold out or fall, and a hidden ally steps from the smoke.',
+      ch2:'Woodland fork with patrols and a messenger. Three heroes hold the road; optional Dire Wolves prowl the northern pines.',
+      ch3:'Rocky heights with officers and shamans guarding three approaches. The Healer joins your four-hero squad.',
+      ch4:'March from the northwest ridge onto the goblin forward camp. Five heroes (with the Elder) assault 15 foes; an optional Cave Troll lurks in the ravine.',
+      ch5a:'Underground stone crypt lit by ember braziers. Skeletons and Dark Cultists guard a Relic Chest that upgrades up to two heroes\' gear for Chapter VI.',
+      ch5b:'High mountain defile held by goblins, Dire Wolves, and Cave Trolls. Victory frees the Guard (Roland) and Archer (Kiran) to join Chapter VI.',
+      ch6:'A massive fortress siege converging both paths. A mixed army and the Lv. 6 Captain await — with two Relic Chests and optional guardians.'
     },
     // Branch choice modal on early death or mid-battle hero switch
     branchTitle:'Choose the Timeline',
@@ -126,6 +144,7 @@ export const LOCALES={
     // Unlock conditions
     unlockStart:'Available from the start',
     unlockLockedChapter:'Joins in a later chapter',
+    unlockBranch:'Clear Chapter 5B (Mountain Pass) to rescue',
     unlockFallenBefore:'Fell in an earlier chapter — replay it to rescue',
     unlockDeathOrTime:'1 hero death  or  {time} in battle',
     unlockKills:'Defeat {kills} goblins',
@@ -162,34 +181,46 @@ export const LOCALES={
       shaman:'Shaman',
       archer:'Archer',
       fighter:'Fighter',
-      goblin:'Goblin'
+      goblin:'Goblin',
+      skeleton:'Skeleton',
+      wolf:'Dire Wolf',
+      troll:'Cave Troll',
+      cultist:'Dark Cultist'
     },
     weapons:{
       stick:'Stick',
       club:'Club',
       spikes:'Spiked Club',
       sword:'Goblin Shortsword',
+      runeblade:'Runeblade',
       spear:'Guard Spear',
       rapier:'Rapier',
       longbow:'Yew Bow',
+      warbow:'Crypt Warbow',
       doll:'Woven Effigy',
       stone:'Stones',
       sling:'Sling',
       bow:'Goblin Shortbow',
       charm:'Goblin Talisman',
       wand:'Goblin Staff',
+      hex:'Crypt Hex Rod',
       cross:'Goblin Cross',
-      staff:'Village Mage Staff'
+      staff:'Village Mage Staff',
+      relicStaff:'Runic Staff',
+      fangs:'Fangs',
+      maul:'Troll Maul'
     },
     shields:{
       kite:'Guard Kite Shield',
       buckler:'Buckler',
       small:'Small Shield',
-      medium:'Medium Shield'
+      medium:'Medium Shield',
+      tower:'Tower Shield'
     },
     armor:{
       mail:'Guard Mail',
       helmet:'Goblin Helmet',
+      crown:'Runic Crown',
       leather:'Leather Armor'
     },
     skills:{
@@ -215,7 +246,7 @@ export const LOCALES={
   },
   ru:{
     tagline:'Смерть изменит всё',
-    metaDescription:'Изометрическая ролевая игра. Восемь героев, четыре главы и бои, которые можно переписать во времени.',
+    metaDescription:'Изометрическая тактическая RPG. Восемь героев, шесть глав, подземелье, развилка сюжета и бои, которые можно переписать во времени.',
     start:'Начать',
     newStory:'Новая кампания',
     continueBtn:'Продолжить',
@@ -244,12 +275,16 @@ export const LOCALES={
     enterBattle:'В бой',
     resumeBattle:'Продолжить',
     nextChapter:'Следующая глава',
+    choosePath:'Выбрать ветку',
     replayChapter:'Переиграть главу',
     restartChapter:'Начать главу заново',
     victory:'Глава пройдена',
     campaignVictory:'Кампания пройдена',
     villageFell:'Деревня пала',
     death:'Гибель',
+    chestOpened:'Сундук реликвий · Усилены: {list}',
+    optionalTag:'Необяз.',
+    biomeCrypt:'Подземелье',
     loading:'Загрузка…',
     reload:'Перезагрузить',
     pause:'Пауза',
@@ -264,7 +299,7 @@ export const LOCALES={
     ordinaryStaff:'Обычный посох',
     tortureSkill:'Истязание',
     cooldownSec:'{n} с',
-    listenLabel:'Прислушаться к ближайшему гоблину',
+    listenLabel:'Прислушаться к ближайшему врагу',
     mapLabel:'Карта местности',
     attackLabel:'Атаковать',
     soundLabel:'Звук',
@@ -277,32 +312,46 @@ export const LOCALES={
     settingsTitle:'Настройки',
     // Campaign Story Chain
     campaignTitle:'Цепочка событий',
-    campaignSub:'Пройдите главы по порядку. В любую пройденную главу можно вернуться — спасти павших и перенести лучший уровень.',
+    campaignSub:'Проходите разные локации и выберите путь после IV главы. Любую пройденную главу можно переиграть, чтобы спасти павших, улучшить шмот или забрать вторую ветку.',
     chapterLabel:'Глава {n}',
     chapterStatusDone:'Пройдена',
     chapterStatusActive:'В процессе',
     chapterStatusReady:'Доступна',
     chapterStatusLocked:'Закрыта',
-    chapterMeta:'{enemies} гоблинов · Ур. {min}–{max}',
+    chapterMeta:'{enemies} врагов · Ур. {min}–{max}',
+    chapterMetaOpt:'{enemies} (+{opt}) · Ур. {min}–{max}',
     chapterPlay:'Начать главу',
     chapterContinue:'Продолжить главу',
     chapterReplay:'Переиграть главу',
     chapterApplyUpdate:'Применить новый отряд',
-    chapterUpdatedHint:'Предыдущая глава была переиграна с новым исходом — можно перезапустить эту главу с обновлёнными выжившими и уровнями.',
-    chapterSurvivors:'Выжившие: {list}',
-    chapterFallenNote:'Пали в прошлой главе (переиграйте её, чтобы спасти): {list}',
-    chapterCarryNone:'Начало пути — переноса уровней ещё нет.',
+    chapterUpdatedHint:'Одна из прошлых глав обновлена — перезапустите эту главу, чтобы перенести новых выживших, шмот, реликвии и союзников.',
+    chapterSurvivors:'Выжившие и шмот: {list}',
+    chapterFallenNote:'Пали ранее (переиграйте, чтобы спасти): {list}',
+    chapterFreedNote:'Освобождённые союзники: {list}',
+    chapterRelicNote:'Реликвии склепа перенесены',
+    chapterCarryNone:'Начало пути — переноса уровней и шмота ещё нет.',
+    chapterBranchHint:'Пройдите 5A или 5B, чтобы открыть главу VI — или обе ветки, чтобы объединить реликвии и союзников.',
+    chapterRewards:{
+      relic:'Сундук реликвий (+2 шмота)',
+      allies:'Освободит Стражника и Лучника'
+    },
     chapterTitles:{
       ch1:'Пепелище',
-      ch2:'Вестовой',
-      ch3:'Лесные посты',
-      ch4:'Лагерь капитана'
+      ch2:'Лесной тракт',
+      ch3:'Каменные высоты',
+      ch4:'Передовой лагерь',
+      ch5a:'Забытый склеп',
+      ch5b:'Горный перевал',
+      ch6:'Чёрная цитадель'
     },
     chapterDesc:{
-      ch1:'Бранор выходит на пепелище в одиночку. Выдержите натиск или падите — и из леса выйдет скрытая подмога, чтобы переписать бой.',
-      ch2:'Патрули и гоблин-вестовой держат центральный тракт. Перехватите тревогу компактным отрядом из трёх героев (Кузнец, Охотница, Маг).',
-      ch3:'Офицеры гоблинов укрепили лесные посты магией, луками и щитами. К четвёрке присоединяется Знахарка — начинается настоящая тактика.',
-      ch4:'Все двадцать гоблинов и укреплённый лагерь Капитана. По ходу штурма подтянутся Староста, Лучник, Стражник и Дворянка.'
+      ch1:'Компактная горящая улица. Бранор выходит один — выдержите натиск или падите, и из дыма появится скрытая подмога.',
+      ch2:'Лесная развилка с патрулями и вестовым. Отряд из трёх героев держит тракт; в северном бору рыщут необязательные лютые волки.',
+      ch3:'Скальные высоты с офицерами и шаманами на трёх подходах. К четвёрке героев присоединяется Знахарка.',
+      ch4:'Штурм передового лагеря гоблинов с северо-западного хребта. Пятеро героев (со Старостой) против 15 врагов; в ущелье прячется необязательный тролль.',
+      ch5a:'Каменное подземелье при свете жаровен. Скелеты и тёмные культисты охраняют Сундук реликвий, усиливающий шмот 2 героям к VI главе.',
+      ch5b:'Горное ущелье под контролем гоблинов, лютых волков и пещерных троллей. Победа освободит Стражника (Роланда) и Лучника (Кирана) для VI главы.',
+      ch6:'Огромная осада цитадели, где сходятся обе ветки. Смешанное войско, Капитан 6-го уровня, два Сундука реликвий и необязательные стражи.'
     },
     // Branch choice modal on early death or mid-battle hero switch
     branchTitle:'Выбор ветки времени',
@@ -328,6 +377,7 @@ export const LOCALES={
     // Unlock conditions
     unlockStart:'Доступен с начала главы',
     unlockLockedChapter:'Появится в следующих главах',
+    unlockBranch:'Пройдите главу 5B («Горный перевал»), чтобы освободить',
     unlockFallenBefore:'Пал в прошлой главе — переиграйте её',
     unlockDeathOrTime:'1 гибель героя  или  {time} в бою',
     unlockKills:'Убить {kills} гоблинов',
@@ -363,34 +413,46 @@ export const LOCALES={
       shaman:'Шаман',
       archer:'Стрелок',
       fighter:'Боец',
-      goblin:'Гоблин'
+      goblin:'Гоблин',
+      skeleton:'Скелет',
+      wolf:'Лютый волк',
+      troll:'Пещерный тролль',
+      cultist:'Тёмный культист'
     },
     weapons:{
       stick:'Палка',
       club:'Дубина',
       spikes:'Шипованная дубина',
       sword:'Короткий гоблинский меч',
+      runeblade:'Рунный клинок',
       spear:'Копьё стражника',
       rapier:'Шпага',
       longbow:'Тисовый лук',
+      warbow:'Боевой лук склепа',
       doll:'Плетёная кукла',
       stone:'Камни',
       sling:'Праща',
       bow:'Малый гоблинский лук',
       charm:'Гоблинский талисман',
       wand:'Гоблинский посох',
+      hex:'Жезл склепа',
       cross:'Гоблинский крест',
-      staff:'Посох деревенского мага'
+      staff:'Посох деревенского мага',
+      relicStaff:'Рунный посох',
+      fangs:'Клыки',
+      maul:'Дубина тролля'
     },
     shields:{
       kite:'Щит стражника',
       buckler:'Баклер',
       small:'Малый щит',
-      medium:'Средний щит'
+      medium:'Средний щит',
+      tower:'Башенный щит'
     },
     armor:{
       mail:'Кольчуга стражника',
       helmet:'Гоблинский шлем',
+      crown:'Рунный венец',
       leather:'Кожаный доспех'
     },
     skills:{
@@ -453,6 +515,7 @@ export function tHeroFullClass(id,lang=current){return dict(lang).heroFullClass[
 export function tHeroBio(id,lang=current){return dict(lang).heroBio[id]||''}
 export function tChapterTitle(id,lang=current){return dict(lang).chapterTitles[id]||id}
 export function tChapterDesc(id,lang=current){return dict(lang).chapterDesc[id]||''}
+export function tChapterReward(key,lang=current){return dict(lang).chapterRewards?.[key]||LOCALES[DEFAULT_LANG].chapterRewards?.[key]||''}
 export function tSkill(key,rank,lang=current){
   const entry=dict(lang).skills[key]||LOCALES[DEFAULT_LANG].skills[key]
   if(!entry)return [key,'']

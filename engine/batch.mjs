@@ -13,27 +13,37 @@ const FS=`#version 300 es
 precision highp float;
 in vec2 local; in vec2 coord; in vec4 color; flat in int sheet; in vec2 special;
 uniform sampler2D page[16];
+uniform float tileScale;
+uniform float cryptMode;
 out vec4 result;
 void main(){
   vec4 c;
   switch(sheet){
     case 0: {
       vec3 mask=texture(page[14],coord).rgb;
-      vec2 uv=coord*4.;
-      vec2 turb=vec2(sin(uv.y*9.)+sin(uv.x*17.),cos(uv.x*7.)+sin(uv.y*15.))*.006;
-      vec2 turf=uv+turb;
-      vec2 stone=uv*1.12+turb+.146;
-      vec3 dirt=texture(page[13],stone).rgb;
-      vec3 grass=texture(page[0],turf).rgb;
-      float grain=(grass.g-.18)*1.15;
-      float earth=smoothstep(.04,.93,mask.r+grain);
-      vec3 moor=grass*vec3(1.,1.056,1.1);
-      vec3 road=dirt*vec3(1.14,1.08,1.016);
-      vec3 base=mix(moor,road,earth);
-      float luminance=dot(base,vec3(.22,.65,.13));
-      base=mix(base,vec3(luminance)*vec3(.97,.92,.93),.64*mask.b);
-      base=base*mask.g*1.57*vec3(.95,1.,1.095);
-      c=vec4(max(vec3(0.),(base-.16)*1.13+.16)+vec3(.002,.011,.024),1.);
+      vec2 uv=coord*tileScale;
+      if(cryptMode>.5){
+        vec3 stoneA=texture(page[0],uv*1.15).rgb;
+        vec3 stoneB=texture(page[13],uv*1.4+.23).rgb;
+        vec3 base=mix(stoneA,stoneB*.78,smoothstep(.2,.85,1.-mask.r));
+        base=base*mask.g*1.48*vec3(.92,.96,1.06);
+        c=vec4(max(vec3(0.),base)+vec3(.004,.007,.015),1.);
+      }else{
+        vec2 turb=vec2(sin(uv.y*9.)+sin(uv.x*17.),cos(uv.x*7.)+sin(uv.y*15.))*.006;
+        vec2 turf=uv+turb;
+        vec2 stone=uv*1.12+turb+.146;
+        vec3 dirt=texture(page[13],stone).rgb;
+        vec3 grass=texture(page[0],turf).rgb;
+        float grain=(grass.g-.18)*1.15;
+        float earth=smoothstep(.04,.93,mask.r+grain);
+        vec3 moor=grass*vec3(1.,1.056,1.1);
+        vec3 road=dirt*vec3(1.14,1.08,1.016);
+        vec3 base=mix(moor,road,earth);
+        float luminance=dot(base,vec3(.22,.65,.13));
+        base=mix(base,vec3(luminance)*vec3(.97,.92,.93),.64*mask.b);
+        base=base*mask.g*1.57*vec3(.95,1.,1.095);
+        c=vec4(max(vec3(0.),(base-.16)*1.13+.16)+vec3(.002,.011,.024),1.);
+      }
       break;
     }
     case 1: c=texture(page[1],coord); break;
@@ -51,16 +61,20 @@ void main(){
     default:c=texture(page[15],coord);
   }
   if(sheet>=9){
-    float cover=sheet==9||sheet==12?smoothstep(.796,.96,c.a):smoothstep(.21,.8,c.a);
-    // Feather grass and rubble into the terrain at the actual contact line.
-    float edge=(sheet==9?.808:sheet==12?.72:.805);
-    float rim=abs(local.x-.5)*.22;
-    float ground=1.-smoothstep(edge,1.,local.y+rim);
-    cover*=ground;
-    c.rgb*=cover/max(.87,c.a);
-    c.a=cover;
-    c.rgb*=vec3(.86,.913,1.025);
-    c.rgb+=vec3(.001,.006,.016)*c.a;
+    if(sheet==15&&cryptMode>.5){
+      c.rgb*=vec3(.94,.95,1.02);
+    }else{
+      float cover=sheet==9||sheet==12?smoothstep(.796,.96,c.a):smoothstep(.21,.8,c.a);
+      // Feather grass and rubble into the terrain at the actual contact line.
+      float edge=(sheet==9?.808:sheet==12?.72:.805);
+      float rim=abs(local.x-.5)*.22;
+      float ground=1.-smoothstep(edge,1.,local.y+rim);
+      cover*=ground;
+      c.rgb*=cover/max(.87,c.a);
+      c.a=cover;
+      c.rgb*=vec3(.86,.913,1.025);
+      c.rgb+=vec3(.001,.006,.016)*c.a;
+    }
   }
   vec3 rgb=mix(c.rgb,vec3(c.a),special.y)*color.rgb;
   result=vec4(rgb*color.a,c.a*color.a*(1.-special.x));
@@ -79,7 +93,8 @@ export function batch(canvas,images,recover){
   gl.linkProgram(program)
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
   gl.useProgram(program)
-  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
+  const vbo=gl.createBuffer()
+  gl.bindBuffer(gl.ARRAY_BUFFER,vbo)
   gl.bufferData(gl.ARRAY_BUFFER,triangles.byteLength,gl.DYNAMIC_DRAW)
   let offset=0
   for(const [key,n] of [['pos',2],['uv',2],['tint',4],['mode',3]]){
@@ -109,6 +124,27 @@ export function batch(canvas,images,recover){
     if(i>=9&&i<=12||i===15)gl.generateMipmap(gl.TEXTURE_2D)
   })
   gl.uniform1iv(gl.getUniformLocation(program,'page[0]'),Int32Array.from({length:16},(_,i)=>i))
+  const uTile=gl.getUniformLocation(program,'tileScale')
+  const uCrypt=gl.getUniformLocation(program,'cryptMode')
+  gl.uniform1f(uTile,4)
+  gl.uniform1f(uCrypt,0)
+  function configure(tile=4,crypt=false){
+    gl.uniform1f(uTile,tile)
+    gl.uniform1f(uCrypt,crypt?1:0)
+  }
+  function replaceTexture(i,image){
+    if(!textures[i])return
+    images[i]=image
+    bind(i<16?i:2,i)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image)
+    if(i>=9&&i<=12||i===15)gl.generateMipmap(gl.TEXTURE_2D)
+  }
+  function dispose(){
+    for(const tex of textures)if(tex)gl.deleteTexture(tex)
+    textures.length=0
+    gl.deleteBuffer(vbo)
+    gl.deleteProgram(program)
+  }
   canvas.onwebglcontextlost=e=>{e.preventDefault();recover(false)}
   canvas.onwebglcontextrestored=()=>recover(true)
   let cursor=0,view,sx,sy
@@ -150,7 +186,7 @@ export function batch(canvas,images,recover){
       triangles[cursor++]=alpha;triangles[cursor++]=slot;triangles[cursor++]=add;triangles[cursor++]=flash
     }
   }
-  return {start,draw,finish,name:'WebGL 2'}
+  return {start,draw,finish,configure,replaceTexture,dispose,name:'WebGL 2'}
 }
 function cpuMaterials(original){
   const images=original.slice()
@@ -214,5 +250,5 @@ function software(canvas,original){
       ctx.drawImage(img,l,t,Math.abs(r[2]),r[3],-w*.5,-h*.5,w,h);ctx.restore()
     }else ctx.drawImage(img,l,t,r[2],r[3],x,y,w,h)
   }
-  return {name:'Canvas 2D',start,draw,finish(){}}
+  return {name:'Canvas 2D',start,draw,finish(){},configure(){},replaceTexture(){},dispose(){colors.clear()}}
 }

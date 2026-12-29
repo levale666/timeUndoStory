@@ -152,7 +152,9 @@ export function impact(w,source,v,arm,raw,ordinal,origin=source){
   if(!v.hp){
     v.dead=w.tick;v.nav=v.pursuit=null;v.killer=source.id
     if(!v.hero){
-      w.kills++;v.loot=drops(v)
+      w.kills++
+      if(!v.optional)w.requiredKills++
+      v.loot=drops(v)
       for(const h of w.heroes)if(living(h)&&h.profile==='lady'&&(h===source||dist(h,v)<=185)){
         const before=h.hp
         h.hp=Math.min(h.type.hp,h.hp+Math.round(h.type.hp*feastRatio(h.skills.feast||0)))

@@ -428,32 +428,40 @@ h2{text-transform:uppercase;letter-spacing:.06em;color:var(--light);font-size:cl
 #replayBtn{height:calc(7.45 * var(--u));min-height:40px;font-size:calc(2.2 * var(--u));min-width:calc(24 * var(--u))}
 #menu[data-size=many] #replayBtn{height:6.4vh;font-size:clamp(14px,2.1vh,21px)}
 
-#campaign{padding:2.5vh 3vw 6.5vh;gap:2vh;justify-content:center}
+#campaign{padding:2.2vh 3vw 62px;gap:1.8vh;justify-content:center;overflow-y:auto}
 .camp-head{text-align:center;max-width:min(92vw,760px)}
 .camp-head .crest svg{width:46px;height:46px}
 .camp-head h2{margin-top:.6vh;font-size:clamp(24px,4.4vh,44px);letter-spacing:.08em}
 .camp-head p{margin:.8vh 0 0;font-size:clamp(12.5px,1.75vh,16px);line-height:1.4;color:#decba9;text-shadow:0 1px 4px #000}
 
-#chainWrap{position:relative;width:min(94vw,1080px);height:clamp(220px,36vh,330px);background:radial-gradient(ellipse at 50% 50%,#19140fc9,#090b0ee6 75%);border:1px solid #8a6c40;box-shadow:0 10px 30px #000c,inset 0 0 0 2px #140f0b}
+#chainWrap{position:relative;width:min(96vw,1240px);height:clamp(260px,40vh,360px);background:radial-gradient(ellipse at 50% 50%,#19140fc9,#090b0ee6 75%);border:1px solid #8a6c40;box-shadow:0 10px 30px #000c,inset 0 0 0 2px #140f0b}
 #chainEdges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #chainNodes{position:absolute;inset:0}
-.c-node{position:absolute;transform:translate(-50%,-50%);width:clamp(142px,17vw,206px);padding:10px 12px;text-align:left;background:linear-gradient(165deg,#211a13f2,#0e0f13f7);border:1px solid #8f6f42;box-shadow:0 6px 20px #000c,inset 0 0 12px #0008;color:#f4e3c5;transition:transform .2s,border-color .2s,box-shadow .2s}
+.c-node{position:absolute;transform:translate(-50%,-50%);width:clamp(124px,13.6vw,172px);padding:8px 10px;text-align:left;background:linear-gradient(165deg,#211a13f2,#0e0f13f7);border:1px solid #8f6f42;box-shadow:0 6px 20px #000c,inset 0 0 12px #0008;color:#f4e3c5;transition:transform .2s,border-color .2s,box-shadow .2s}
+.c-node.crypt{background:linear-gradient(165deg,#1d1929f2,#0d0d14f7);border-color:#7d68ad}
 .c-node:hover:not(:disabled){transform:translate(-50%,-53%);border-color:#f0c77c;box-shadow:0 8px 24px #000e,0 0 14px #e5a5424d}
 .c-node[aria-pressed=true]{border-color:#ffe19c;box-shadow:0 0 0 1px #ffd483,0 0 18px #f5aa3d66,0 10px 24px #000d}
 .c-node.done{border-color:#54b587}
 .c-node.done[aria-pressed=true]{border-color:#7cffc2;box-shadow:0 0 0 1px #72f0b5,0 0 18px #3bd18b66,0 10px 24px #000d}
 .c-node.locked{opacity:.48;filter:grayscale(.85);cursor:default}
-.c-top{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#d1b687}
-.c-status{padding:1px 6px;border:1px solid #6b5638;background:#16130f;font-size:10px}
+.c-top{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#d1b687}
+.c-status{padding:1px 5px;border:1px solid #6b5638;background:#16130f;font-size:9.5px}
 .c-node.done .c-status{border-color:#52ba89;background:#0e2c1e;color:#bfffe0}
 .c-node.active .c-status{border-color:#e5ad52;background:#2f200e;color:#ffe6b0}
-.c-title{margin:4px 0 2px;font-size:clamp(13px,1.8vh,17px);color:#fff1d2;letter-spacing:.03em}
-.c-meta{font-size:11.5px;color:#cbbba0}
-.c-chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.c-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 5px 1px 2px;background:#121518;border:1px solid #4d6266;font-size:10.5px;color:#cfece9}
-.c-chip i{display:block;width:16px;height:16px;border-radius:50%;background:var(--image) var(--pos) 12%/300% auto no-repeat;border:1px solid #b58d52}
+.c-title{margin:3px 0 2px;font-size:clamp(12px,1.55vh,15px);color:#fff1d2;letter-spacing:.02em;line-height:1.18}
+.c-meta{font-size:10.5px;color:#cbbba0}
+.c-tags{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}
+.c-tag{padding:1px 5px;font-size:9.5px;letter-spacing:.03em;border:1px solid #755e3c;background:#1c160f;color:#f5d89e}
+.c-tag.crypt{border-color:#8a72c9;background:#221836;color:#d7c6ff}
+.c-tag.relic{border-color:#e2b24a;background:#33240d;color:#ffe89c}
+.c-tag.allies{border-color:#52ba89;background:#0f2e20;color:#bfffe0}
+.c-chips{display:flex;flex-wrap:wrap;gap:3px;margin-top:5px}
+.c-chip{display:inline-flex;align-items:center;gap:3px;padding:1px 4px 1px 2px;background:#121518;border:1px solid #4d6266;font-size:9.5px;color:#cfece9}
+.c-chip i{display:block;width:14px;height:14px;border-radius:50%;background:var(--image) var(--pos) 12%/300% auto no-repeat;border:1px solid #b58d52}
 
-#campDetail{width:min(94vw,1080px);display:flex;align-items:center;justify-content:space-between;gap:20px;padding:16px 22px;background:linear-gradient(160deg,#1c1611f2,#0d0e11f7);border:1px solid #9f7c4a;box-shadow:0 8px 26px #000c,inset 0 0 0 2px #140f0b}
+#toast{position:absolute;top:11.5vh;left:50%;transform:translateX(-50%);padding:.55em 1.4em;background:linear-gradient(90deg,#1a120600,#3d290cf2 14%,#52370ff5 50%,#3d290cf2 86%,#1a120600);border-block:1px solid #f7cf78;color:#fff4c9;font-size:clamp(14px,2vh,19px);letter-spacing:.06em;text-transform:uppercase;text-shadow:0 2px 6px #000;pointer-events:none;white-space:nowrap;animation:appear .2s}
+
+#campDetail{width:min(96vw,1240px);display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 20px;background:linear-gradient(160deg,#1c1611f2,#0d0e11f7);border:1px solid #9f7c4a;box-shadow:0 8px 26px #000c,inset 0 0 0 2px #140f0b}
 .camp-detail-text{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0}
 #campNodeHead{font-size:clamp(17px,2.5vh,23px);color:#ffe7b5;letter-spacing:.05em;text-transform:uppercase}
 #campNodeDesc{margin:0;font-size:clamp(12.5px,1.7vh,15px);line-height:1.4;color:#e0d1b8}
@@ -463,6 +471,7 @@ h2{text-transform:uppercase;letter-spacing:.06em;color:var(--light);font-size:cl
 #campPlay,#campAlt{min-width:220px;height:46px;min-height:40px;font-size:clamp(14px,1.9vh,17px)}
 
 @media(max-width:820px){
+  #campaign{justify-content:flex-start;padding-bottom:68px}
   #chainWrap{height:auto;padding:14px}
   #chainEdges{display:none}
   #chainNodes{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}

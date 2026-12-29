@@ -1,7 +1,8 @@
-import {props,revision} from './land.mjs'
+import {props,revision,WIDTH,HEIGHT,currentBiome} from './land.mjs'
 
 export const atlases=['wood','ruins','outpost','crags']
-// Source boundaries and foot lines in the four 1536 × 1024 art atlases.
+// Source boundaries and foot lines in the 1536 x 1024 art atlases:
+// 0=wood, 1=ruins, 2=outpost, 3=crags, 4=ash, 5=crypt-props
 const boxes=[
   [[6,3,470,504,.93],[500,4,529,497,.93],[1050,1,475,505,.93],
    [0,515,467,509,.93],[487,518,539,506,.93],[1030,518,503,501,.87]],
@@ -12,13 +13,21 @@ const boxes=[
   [[5,32,504,468,.67],[519,44,498,456,.68],[1026,39,506,462,.72],
    [2,524,506,486,.68],[515,511,504,506,.72],[1026,521,507,488,.65]],
   [[2,3,455,499,.82],[467,3,539,501,.73],[1026,69,507,427,.71],
-   [2,575,477,415,.71],[491,567,510,394,.68],[1011,543,520,436,.72]]
+   [2,575,477,415,.71],[491,567,510,394,.68],[1011,543,520,436,.72]],
+  // 5: crypt-props.webp (pillar, sarcophagus, brazier, archway, treasure chest, bones)
+  [[170,57,173,413,.88],[572,115,392,326,.72],[1168,94,223,358,.85],
+   [62,587,389,379,.78],[604,607,328,340,.76],[1093,670,374,235,.65]]
 ]
+export const CHEST_BOX=boxes[5][4]
+export const CRYPT_SHEET=25
 let scenery=[],loaded=-1
+
+export function clearScenery(){scenery=[];loaded=-1}
+
 function propInfo(p,i){
   const hash=Math.floor(p.x*.63+p.y*1.37)%13
-  let sheet=atlases.indexOf(p.atlas),kind=p.kind
-  if(sheet===0&&kind===4&&p.y>2460&&p.x<2360&&hash!==2){
+  let sheet=p.atlas==='crypt'?5:atlases.indexOf(p.atlas),kind=p.kind
+  if(sheet===0&&kind===4&&currentBiome==='surface'&&hash!==2&&p.y>2460&&p.x<2360){
     sheet=4;kind=hash<6?0:hash<9?3:hash<11?5:4
   }
   if(sheet===1&&kind<2&&hash%2===0&&p.x!==1146){sheet=4;kind=1+hash%3%2}
@@ -26,18 +35,20 @@ function propInfo(p,i){
   const [sx,sy,sw,sh,base]=boxes[sheet][kind]
   const w=p.width*(sheet===4&&p.atlas==='wood'?.64:1),h=w*sh/sw
   const box=[sx+(p.flip?sw:0),sy,p.flip?-sw:sw,sh]
-  const tree=!sheet&&p.kind!==5
-  const fire=(sheet===4&&kind===1&&hash%3===0)||(sheet===1&&p.kind<2)||(sheet===2&&p.kind===3)
-  const dy=sheet===2?.55:sheet===4?.71:p.kind===1?.43:.495
-  const flame=fire?{x:p.x+(p.kind===1&&sheet===1?.22:.016)*w*(p.flip?-1:1),y:p.y-h*(base-dy),s:sheet===2?w/92:sheet===4?w/438:w/322}:null
-  return {x:p.x,y:p.y,left:p.x-w*.5,top:p.y-h*base,w,h,tree,sheet:sheet===4?15:9+sheet,box,flame,i,base,
+  const tree=sheet===0&&p.kind!==5
+  const fire=(sheet===5&&kind===2)||(sheet===4&&kind===1&&hash%3===0)||(sheet===1&&p.kind<2)||(sheet===2&&p.kind===3)
+  const dy=sheet===5?.44:sheet===2?.55:sheet===4?.71:p.kind===1?.43:.495
+  const flame=fire?{x:p.x+(p.kind===1&&sheet===1?.22:.016)*w*(p.flip?-1:1),y:p.y-h*(base-dy),s:sheet===5?w/140:sheet===2?w/92:sheet===4?w/438:w/322}:null
+  // Crypt props & treasure chests live at CRYPT_SHEET (LRU slot), so they work in both crypts and surface maps.
+  const texSheet=sheet===5?CRYPT_SHEET:sheet===4?15:9+sheet
+  return {x:p.x,y:p.y,left:p.x-w*.5,top:p.y-h*base,w,h,tree,sheet:texSheet,box,flame,i,base,
     shadow:[box[0],sy+sh,box[2],-sh],
-    standing:p.occludes,c:p.atlas==='crags'?0xcbd6da:sheet===0&&kind===4?0x837c72:p.atlas==='wood'?0xcdd6dc:0xffffff}
+    standing:p.occludes,c:sheet===5?0xdbe0e8:p.atlas==='crags'?0xcbd6da:sheet===0&&kind===4?0x837c72:p.atlas==='wood'?0xcdd6dc:0xffffff}
 }
 export function landscape(gpu,cam,t,player,sprite){
   if(loaded!==revision){loaded=revision;scenery=props.map(propInfo)}
   const local=[],fires=[]
-  gpu.draw(0,0,0,6144,4096,[0,0,1536,1024])
+  gpu.draw(0,0,0,WIDTH,HEIGHT,[0,0,1536,1024])
   for(const p of scenery){
     if(p.left>cam.x+cam.w+110||p.top>cam.y+cam.h+110||p.left+p.w<cam.x-110||p.top+p.h<cam.y-115)continue
     const {x,y,w,h,tree,box,sheet,standing,flame}=p
@@ -73,7 +84,7 @@ export function landscape(gpu,cam,t,player,sprite){
     for(let j=0;j<8;j++){
       const f=(t*.00054+j*.373)%1
       const x=cam.x+(j*.73%1)*cam.w+270*(.5-f),y=cam.y+(j*.461%1)*cam.h-120*f
-      sprite('haze',x,y,910,308,0x8da9ba,.126*Math.sin(f*Math.PI),1,-.23)
+      sprite('haze',x,y,910,308,currentBiome==='crypt'?0x646a88:0x8da9ba,(currentBiome==='crypt'?.08:.126)*Math.sin(f*Math.PI),1,-.23)
     }
   }
   return {local,object,smoke}

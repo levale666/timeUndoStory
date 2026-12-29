@@ -48,13 +48,15 @@ export function click(){scrape(1650,650,.09,.31);scrape(335,105,.072,.12,true)}
 export function rewind(){scrape(90,3210,.88,.68);scrape(112,25,.7,.44,true,.075);scrape(2200,144,.45,.36,false,.29)}
 export function rescued(){scrape(440,880,.32,.26,true,0);scrape(660,1320,.36,.24,true,.07);scrape(880,1760,.44,.22,true,.15)}
 export function listen(){scrape(520,780,.26,.18,true,0);scrape(1180,420,.34,.14,false,.03)}
+export function chest(){scrape(523,1046,.28,.24,true,0);scrape(659,1318,.32,.22,true,.07);scrape(784,1568,.42,.24,true,.14)}
 export function foley(w){
   if(!enabled)return
   const p=w.player
   if(p.step&&Math.floor(p.walk/43)!==Math.floor((p.walk-p.step)/43))scrape(450,92,.116,p.sprinting?.23:.15)
   for(const e of w.events){
+    if(e.kind==='chest'){chest();continue}
     const u=w.actors[e.who],level=u===p?1:.64
-    if(Math.hypot(u.x-p.x,(u.y-p.y)*1.5)>620)continue
+    if(!u||Math.hypot(u.x-p.x,(u.y-p.y)*1.5)>620)continue
     if(e.kind==='block'){scrape(4420,1344,.25,.48);scrape(640,510,.19,.21,true)}
     if(e.kind==='heal')scrape(310,2130,.29,.2)
     if(e.kind==='loot')scrape(1410,3100,.16,.23)

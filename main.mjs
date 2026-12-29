@@ -1,8 +1,8 @@
 import {paths,HP_STEP,UNLOCKS,xpNeeded,namesFor,partyOrder,isUnlocked,unlockedList,chapterRules,normalizeStory} from './engine/heroes.mjs'
-import {CHAPTERS,chapterById,emptyCampaign,isChapterOpen,parentSnapshot,hasUpdatedParent,createChapterStory,recordChapterOutcome,migrateToCampaign} from './engine/campaign.mjs'
-import {LANGUAGES,getLang,setLang,t,tWeapon,tRole,tHeroClass,tHeroBio,tSkill,tChapterTitle,tChapterDesc} from './engine/i18n.mjs'
+import {CHAPTERS,chapterById,emptyCampaign,isChapterOpen,parentSnapshot,hasUpdatedParent,createChapterStory,recordChapterOutcome,migrateToCampaign,unloadStoryMap} from './engine/campaign.mjs'
+import {LANGUAGES,getLang,setLang,t,tWeapon,tRole,tHeroClass,tHeroBio,tSkill,tChapterTitle,tChapterDesc,tChapterReward} from './engine/i18n.mjs'
 import {chart} from './engine/chart.mjs'
-import {HZ,ROSTER,TYPES,learn,advance,begin,canon,suspend,continueBranch,rescuersFor,clock,ground,dist,living,options,visible} from './engine/world.mjs'
+import {HZ,ROSTER,TYPES,learn,advance,begin,canon,suspend,continueBranch,rescuersFor,clock,ground,dist,living,options,visible,unloadLand} from './engine/world.mjs'
 import {createScene} from './engine/scene.mjs'
 import * as audio from './engine/sound.mjs'
 
@@ -17,15 +17,20 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.3'
+const version='0.1.3.4'
 const stamp=ticks=>clock(ticks)+(getLang()==='ru'?',':'.')+Math.floor(ticks%HZ*10/HZ)
-let scene,w,saveDB,campaign,story,selectedChapter='ch1',choice=0,mode='loading',resumeMode='',accept
+let scene=null,w,saveDB,campaign,story,selectedChapter='ch1',choice=0,mode='loading',resumeMode='',accept
 let pressed=new Set(),input={},mouse=null,stick=null,touchAtk=false,queuedUntil=0
-let prev=0,lag=0,endTime=0,uiTick=-1,detail=false
+let prev=0,lag=0,endTime=0,uiTick=-1,detail=false,toastUntil=0
 let frames=0,measured=0,fps=0,low=0,high=0,frameMs=0
 let pendingBranch=null,rescueHint=null
 const interval=1000/HZ
-const sceneReady=createScene(field,()=>{if(mode==='play')pause()}).catch(e=>{console.error(e);return null})
+
+function releaseScene(){
+  if(scene){scene.dispose();scene=null}
+  if(story)unloadStoryMap(story)
+  unloadLand()
+}
 
 function heroName(i){return namesFor(0,getLang())[i]||''}
 
@@ -37,7 +42,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=['0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -46,7 +51,10 @@ async function loadCampaign(){
           if(saved?.nodes?.ch1){
             for(const ch of CHAPTERS){
               if(!saved.nodes[ch.id])saved.nodes[ch.id]={id:ch.id,completed:false,snapshot:null,snapshotRev:0,parentRev:0,story:null}
-              if(saved.nodes[ch.id].story)saved.nodes[ch.id].story=normalizeStory(saved.nodes[ch.id].story)
+              if(saved.nodes[ch.id].story){
+                saved.nodes[ch.id].story=normalizeStory(saved.nodes[ch.id].story)
+                unloadStoryMap(saved.nodes[ch.id].story)
+              }
             }
             if(key!==version)persist(saved)
             return resolve(saved)
@@ -67,11 +75,21 @@ async function loadCampaign(){
     }
   })
 }
+function stripForSave(camp){
+  const nodes={}
+  for(const [k,n] of Object.entries(camp.nodes||{})){
+    const st=n?.story
+    nodes[k]=st&&st.map?.layout
+      ?{...n,story:{...st,map:{...st.map,layout:null}}}
+      :n
+  }
+  return {...camp,nodes}
+}
 function persist(value=campaign){
   if(!saveDB||!value)return
   try{
     const store=saveDB.transaction('battles','readwrite').objectStore('battles')
-    store.put(value,version)
+    store.put(stripForSave(value),version)
   }catch(err){console.warn(err)}
 }
 function hasCampaignProgress(){
@@ -120,7 +138,7 @@ function portrait(el,i){
   el.style.setProperty('--image','url(assets/'+['heroes','party-0','party-1'][art]+'.webp)')
 }
 function hideOverlays(){
-  for(const item of ['#title','#campaign','#menu','#hud','#hurt','#meter','#field','#stop','#flash','#modal','#growth','#branch','#roster','#settings'])show(item,false)
+  for(const item of ['#title','#campaign','#menu','#hud','#hurt','#meter','#field','#stop','#flash','#toast','#modal','#growth','#branch','#roster','#settings'])show(item,false)
 }
 function applyStaticTranslations(){
   document.documentElement.lang=getLang()
@@ -175,6 +193,7 @@ function switchLanguage(code){
 }
 
 function titleScreen(){
+  releaseScene()
   w=null
   pendingBranch=null
   mode='title'
@@ -189,8 +208,9 @@ function titleScreen(){
   start.className=active?'secondary':'primary'
 }
 
-// Story Chain Screen (DAG event map supporting future forks/branches)
+// Story Chain Screen (branching DAG event map)
 function campaignScreen(){
+  releaseScene()
   w=null
   pendingBranch=null
   mode='campaign'
@@ -202,7 +222,6 @@ function campaignScreen(){
   text('#campSub',t('campaignSub'))
   show('#campReset',hasCampaignProgress())
 
-  // Default focus to latest open uncompleted chapter or current chapter
   if(!isChapterOpen(campaign,selectedChapter)){
     selectedChapter=CHAPTERS.find(c=>isChapterOpen(campaign,c.id)&&!campaign.nodes[c.id].completed)?.id||campaign.current||'ch1'
   }
@@ -227,7 +246,6 @@ function campaignScreen(){
   // Render interactive nodes
   const wrap=$('#chainNodes')
   wrap.replaceChildren()
-  const romans=['I','II','III','IV','V','VI']
   for(const ch of CHAPTERS){
     const node=campaign.nodes[ch.id]
     const open=isChapterOpen(campaign,ch.id)
@@ -235,7 +253,7 @@ function campaignScreen(){
     const statusKey=node.completed?'chapterStatusDone':active?'chapterStatusActive':open?'chapterStatusReady':'chapterStatusLocked'
     const btn=document.createElement('button')
     btn.type='button'
-    btn.className='c-node '+(node.completed?'done':active?'active':open?'open':'locked')
+    btn.className='c-node '+(node.completed?'done':active?'active':open?'open':'locked')+(ch.biome==='crypt'?' crypt':'')
     btn.style.left=ch.pos.x+'%'
     btn.style.top=ch.pos.y+'%'
     btn.disabled=!open
@@ -249,9 +267,16 @@ function campaignScreen(){
         return `<span class="c-chip"><i style="--pos:${p*50}%;--image:url(${img})"></i>${t('levelShort',{n:lv})}</span>`
       }).join('')+'</div>'
     }
-    btn.innerHTML=`<div class="c-top"><span>${romans[ch.index-1]||ch.index}</span><span class="c-status">${t(statusKey)}</span></div>`+
+    const metaText=ch.optional
+      ?t('chapterMetaOpt',{enemies:ch.enemies,opt:ch.optional,min:ch.levels[0],max:ch.levels[1]})
+      :t('chapterMeta',{enemies:ch.enemies,min:ch.levels[0],max:ch.levels[1]})
+    const tags=[]
+    if(ch.biome==='crypt')tags.push(`<span class="c-tag crypt">${t('biomeCrypt')}</span>`)
+    if(ch.reward)tags.push(`<span class="c-tag ${ch.reward}">${tChapterReward(ch.reward)}</span>`)
+    btn.innerHTML=`<div class="c-top"><span>${ch.code}</span><span class="c-status">${t(statusKey)}</span></div>`+
       `<div class="c-title">${tChapterTitle(ch.id)}</div>`+
-      `<div class="c-meta">${t('chapterMeta',{enemies:ch.enemies,min:ch.levels[0],max:ch.levels[1]})}</div>`+
+      `<div class="c-meta">${metaText}</div>`+
+      (tags.length?`<div class="c-tags">${tags.join('')}</div>`:'')+
       chipsHtml
     btn.onclick=()=>{audio.click();selectedChapter=ch.id;campaignScreen()}
     btn.ondblclick=()=>{if(open){audio.click();openChapter(ch.id,false)}}
@@ -266,24 +291,26 @@ function renderCampaignDetail(){
   const hasProgress=Boolean(node.story&&node.story.layer>0&&!node.story.won)
   const updated=hasUpdatedParent(campaign,ch.id)
 
-  text('#campNodeHead',t('chapterLabel',{n:ch.index})+' · '+tChapterTitle(ch.id))
+  text('#campNodeHead',t('chapterLabel',{n:ch.code})+' · '+tChapterTitle(ch.id))
   text('#campNodeDesc',tChapterDesc(ch.id))
 
   const rEl=$('#campNodeRoster')
   if(snap){
     const survText=snap.survivors.map(id=>heroName(id)+' ('+t('levelShort',{n:snap.roster?.[id]?.level||1})+')').join(', ')
-    let line=t('chapterSurvivors',{list:survText||'—'})
-    if(snap.fallen?.length){
-      line+=' · '+t('chapterFallenNote',{list:snap.fallen.map(heroName).join(', ')})
-    }
-    rEl.textContent=line
+    const parts=[t('chapterSurvivors',{list:survText||'—'})]
+    if(snap.hasRelics)parts.push(t('chapterRelicNote'))
+    if(snap.freed?.length)parts.push(t('chapterFreedNote',{list:snap.freed.map(heroName).join(', ')}))
+    if(snap.fallen?.length)parts.push(t('chapterFallenNote',{list:snap.fallen.map(heroName).join(', ')}))
+    rEl.textContent=parts.join(' · ')
   }else{
     rEl.textContent=t('chapterCarryNone')
   }
 
   const warn=$('#campNodeWarn')
-  show('#campNodeWarn',updated)
+  const showBranchNote=!updated&&(ch.id==='ch4'||ch.id==='ch5a'||ch.id==='ch5b'||ch.id==='ch6')
+  show('#campNodeWarn',updated||showBranchNote)
   if(updated)warn.textContent=t('chapterUpdatedHint')
+  else if(showBranchNote)warn.textContent=t('chapterBranchHint')
 
   const playBtn=$('#campPlay'),altBtn=$('#campAlt')
   if(node.completed){
@@ -316,6 +343,7 @@ function mark(i,play=true){
   text('#enterLabel',story.status[choice]?.saved?t('resumeBattle'):t('enterBattle'))
 }
 function menu(){
+  releaseScene()
   w=null
   pendingBranch=null
   mode='menu'
@@ -330,9 +358,10 @@ function menu(){
   const ended=!picks.length
   const openCount=unlockedList(story).length
   const maxInChapter=ch.heroes.length
-  const nextId=ch.next[0]||null
-  const endHeading=story.won?(nextId?t('victory'):t('campaignVictory')):t('villageFell')
-  const chTag=t('chapterLabel',{n:ch.index})+' · '+tChapterTitle(ch.id)
+  const nextId=ch.next.length===1?ch.next[0]:null
+  const hasFork=ch.next.length>1
+  const endHeading=story.won?(ch.next.length?t('victory'):t('campaignVictory')):t('villageFell')
+  const chTag=t('chapterLabel',{n:ch.code})+' · '+tChapterTitle(ch.id)
   const title=ended?endHeading:(story.layer?chTag+' · '+t('layer',{n:story.layer+1}):chTag)
   text('#subtitle',title)
   const rb=$('#rosterBtn')
@@ -358,7 +387,8 @@ function menu(){
     if(isCanRescue)b.dataset.rescue='can'
     else if(isFallenRescue)b.dataset.rescue='fallen'
     b.disabled=!picks.includes(i)
-    const weaponLabel=kind===2?t('ordinaryStaff'):tWeapon(tType.key)
+    const carriedKey=tType.key==='doll'?'doll':(s?.gear?.ranged||carry?.gear?.ranged||s?.gear?.melee||carry?.gear?.melee||tType.key)
+    const weaponLabel=kind===2&&carriedKey==='staff'?t('ordinaryStaff'):tWeapon(carriedKey)
     const label=s?.dead?t('statusDead',{time:stamp(s.dead)}):s?.saved?(s.cut?t('statusCut',{time:stamp(s.saved)}):t('statusSaved',{time:stamp(s.saved)})):weaponLabel
     const shownLevel=s?.level||carry?.level||1
     const lvl=shownLevel>1?t('levelShort',{n:shownLevel})+' · ':''
@@ -376,7 +406,7 @@ function menu(){
   })
   show('#replayBtn',ended&&story.won)
   if(ended&&story.won){
-    text('#enterLabel',nextId?t('nextChapter'):t('chaptersBtn'))
+    text('#enterLabel',hasFork?t('choosePath'):nextId?t('nextChapter'):t('chaptersBtn'))
     text('#replayBtn',t('replayChapter'))
   }else if(ended){
     text('#enterLabel',t('restartChapter'))
@@ -390,6 +420,7 @@ function menu(){
 function unlockConditionText(rule,fallenPrev=false){
   if(fallenPrev)return t('unlockFallenBefore')
   if(!rule||rule.type==='locked')return t('unlockLockedChapter')
+  if(rule.type==='branch')return t('unlockBranch')
   if(rule.type==='start')return t('unlockStart')
   if(rule.type==='deathOrTime')return t('unlockDeathOrTime',{time:clock(rule.ticks)})
   if(rule.type==='kills')return t('unlockKills',{kills:rule.kills})
@@ -627,8 +658,7 @@ async function fight(){
   if(!picks.length){
     const ch=chapterById(story.chapter||'ch1')
     if(story.won){
-      const nextId=ch.next[0]
-      if(nextId)openChapter(nextId,false)
+      if(ch.next.length===1)openChapter(ch.next[0],false)
       else campaignScreen()
     }else{
       openChapter(ch.id,true)
@@ -639,17 +669,24 @@ async function fight(){
   mode='loading'
   audio.click()
   $('#fight').disabled=true
-  const slow=setTimeout(()=>text('#enterLabel',t('loading')),180)
-  scene=await sceneReady
+  const slow=setTimeout(()=>text('#enterLabel',t('loading')),120)
+  clearInput()
+  releaseScene()
+  w=begin(story,choice)
+  try{
+    scene=await createScene(field,()=>{if(mode==='play')pause()},story.map)
+  }catch(e){
+    console.error(e)
+    scene=null
+  }
   clearTimeout(slow)
   if(!scene){
+    w=null
     text('#enterLabel',t('reload'))
     $('#fight').disabled=false
     $('#fight').onclick=()=>location.reload()
     return
   }
-  clearInput()
-  w=begin(story,choice)
   if(story.layer)audio.rewind()
   hideOverlays()
   show('#backdrop',false)
@@ -658,11 +695,12 @@ async function fight(){
   portrait($('.avatar'),choice)
   text('.layer span',t('layer',{n:w.layer}))
   prev=measured=performance.now()
-  fps=frames=high=low=lag=0
+  fps=frames=high=low=lag=toastUntil=0
   meter.textContent=''
   scene.reset(w)
   $('#listen').setAttribute('aria-pressed','false')
   $('#map').setAttribute('aria-expanded','false')
+  $('#map').dataset.drawn=''
   drawMap(w,scene.cam)
   uiTick=-1
   mode='play'
@@ -679,6 +717,7 @@ function doListen(){
 }
 function updateHud(){
   if(scene)$('#listen').setAttribute('aria-pressed',String(scene.isListening()))
+  if(toastUntil&&performance.now()>toastUntil){toastUntil=0;show('#toast',false)}
   if(uiTick===w.tick)return
   uiTick=w.tick
   if(w.tick%3===0||!$('#map').dataset.drawn){drawMap(w,scene.cam);$('#map').dataset.drawn=1}
@@ -693,7 +732,7 @@ function updateHud(){
     text('#pain span',wait>0?t('cooldownSec',{n:Math.ceil(wait/HZ)}):t('tortureSkill'))
   }
   text('time',clock(w.tick))
-  text('.stats span',w.kills+' / '+w.enemies.length)
+  text('.stats span',w.requiredKills+' / '+w.requiredTotal)
   for(const [s,n,max] of [['life',p.hp,p.type.hp],['energy',Math.ceil(p.stamina),100]]){
     const sel='.gauges .'+s
     $(sel+' i').style.transform='scaleX('+n/max+')'
@@ -709,7 +748,8 @@ function updateHud(){
   show('#target',living(enemy)&&visible(p,enemy))
   if(living(enemy)){
     const eLvl=enemy.level>1?' · '+t('levelShort',{n:enemy.level}):''
-    text('#target span',tRole(enemy.roleKey)+eLvl+' · '+tWeapon(enemy.arm.key))
+    const opt=enemy.optional?' ['+t('optionalTag')+']':''
+    text('#target span',tRole(enemy.roleKey)+eLvl+opt+' · '+tWeapon(enemy.arm.key))
     $('#target i').style.transform='scaleX('+enemy.hp/enemy.type.hp+')'
   }
 }
@@ -734,6 +774,12 @@ function frame(now){
       lag-=interval
       advance(w,controls())
       scene.consume(w);audio.foley(w)
+      const chestEv=w.events.find(e=>e.kind==='chest')
+      if(chestEv&&chestEv.upgraded?.length){
+        text('#toast',t('chestOpened',{list:chestEv.upgraded.map(id=>heroName(id).split(' ')[0]).join(', ')}))
+        show('#toast',true)
+        toastUntil=performance.now()+2800
+      }
       if(w.player.started>=0)queuedUntil=0
       if(w.pending){growth();break}
       if(w.finished){
@@ -995,7 +1041,7 @@ window.onblur=()=>{clearInput();if(mode==='play')pause()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
 window.onresize=()=>{
   scene?.resize()
-  if(mode==='growth'||mode==='branch'||mode==='dialog'&&resumeMode==='play')scene.paint(w,0,0)
+  if(scene&&(mode==='growth'||mode==='branch'||mode==='dialog'&&resumeMode==='play'))scene.paint(w,0,0)
 }
 for(let i=0;i<60;i++){
   const spark=document.createElement('i')
@@ -1003,5 +1049,23 @@ for(let i=0;i<60;i++){
   $('#sparks').append(spark)
 }
 campaign=await loadCampaign()
-selectedChapter=campaign.current||'ch1'
-titleScreen()
+const preview=(location.hostname==='127.0.0.1'||location.hostname==='localhost')&&new URLSearchParams(location.search).get('preview')
+if(preview==='branch'){
+  const snap={survivors:[0,1,2,3,4],fallen:[],freed:[],hasRelics:false,kills:15,ticks:1800,roster:{
+    0:{level:3,xp:0,skills:{power:1},gear:{melee:'sword',helmet:'helmet',leather:true}},
+    1:{level:3,xp:0,skills:{critical:1},gear:{ranged:'bow'}},
+    2:{level:2,xp:0,skills:{sorcery:1}},
+    3:{level:2,xp:0,skills:{remedy:1}},
+    4:{level:2,xp:0,skills:{armor:1}}
+  }}
+  for(const id of ['ch1','ch2','ch3','ch4']){
+    campaign.nodes[id].completed=true
+    campaign.nodes[id].snapshot=snap
+    campaign.nodes[id].snapshotRev=1
+  }
+  selectedChapter='ch5a'
+  campaignScreen()
+}else{
+  selectedChapter=campaign.current||'ch1'
+  titleScreen()
+}
