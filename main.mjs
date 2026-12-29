@@ -20,8 +20,17 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.8'
-const sandboxKey='sandbox_0.1.3.8'
+const version='0.1.3.9'
+const sandboxKey='sandbox_0.1.3.9'
+const UI_ZOOM_KEY='timeUndoStory.uiZoom'
+let uiZoom=1
+try{const z=Number(localStorage.getItem(UI_ZOOM_KEY));if([.85,1,1.15,1.3].includes(z))uiZoom=z}catch{}
+document.documentElement.style.setProperty('--ui-zoom',String(uiZoom))
+function setUiZoom(z){
+  uiZoom=z
+  document.documentElement.style.setProperty('--ui-zoom',String(z))
+  try{localStorage.setItem(UI_ZOOM_KEY,String(z))}catch{}
+}
 const stamp=ticks=>clock(ticks)+(getLang()==='ru'?',':'.')+Math.floor(ticks%HZ*10/HZ)
 let scene=null,w,saveDB,campaign,sandbox=null,story,selectedChapter='ch1',choice=0,mode='loading',resumeMode='',accept
 let pressed=new Set(),input={},mouse=null,stick=null,touchAtk=false,queuedUntil=0
@@ -51,7 +60,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=['0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -86,7 +95,7 @@ async function loadCampaign(){
 }
 async function loadSandbox(){
   if(!saveDB)return emptySandbox()
-  const keys=[sandboxKey,'sandbox_0.1.3.7','sandbox_0.1.3.6']
+  const keys=[sandboxKey,'sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
   return new Promise(resolve=>{
     function read(idx){
       try{
@@ -624,6 +633,17 @@ function openSettings(fromMode=mode){
     toggleRow(t('fullscreenLabel'),!!document.fullscreenElement,()=>toggleFullscreen())
   }
   toggleRow(t('diagnosticsLabel'),detail,()=>{audio.click();detail=!detail})
+  const zoomRow=document.createElement('div');zoomRow.className='set-row'
+  const zLbl=document.createElement('span');zLbl.textContent=t('uiScaleLabel')
+  const zCtrls=document.createElement('div');zCtrls.className='set-controls'
+  for(const [val,lbl] of [[.85,'85%'],[1,'100%'],[1.15,'115%'],[1.3,'130%']]){
+    const b=document.createElement('button');b.type='button';b.className='set-btn'
+    b.textContent=lbl;b.setAttribute('aria-pressed',String(uiZoom===val))
+    b.onclick=()=>{audio.click();setUiZoom(val);openSettings(resumeMode)}
+    zCtrls.append(b)
+  }
+  zoomRow.append(zLbl,zCtrls)
+  body.append(zoomRow)
   show('#settings',true)
 }
 function closeSettings(){
@@ -1181,6 +1201,7 @@ for(let i=0;i<60;i++){
   spark.style.cssText='left:'+Math.random()*100+'%;width:'+(1+Math.random()*2)+'px;height:'+(1+Math.random()*3)+'px;animation-delay:-'+Math.random()*15+'s;animation-duration:'+(6+Math.random()*8)+'s'
   $('#sparks').append(spark)
 }
+applyStaticTranslations()
 campaign=await loadCampaign()
 sandbox=await loadSandbox()
 const preview=(location.hostname==='127.0.0.1'||location.hostname==='localhost')&&new URLSearchParams(location.search).get('preview')
