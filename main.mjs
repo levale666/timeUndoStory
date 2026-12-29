@@ -17,7 +17,7 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.1'
+const version='0.1.3.2'
 const stamp=ticks=>clock(ticks)+(getLang()==='ru'?',':'.')+Math.floor(ticks%HZ*10/HZ)
 let scene,w,saveDB,campaign,story,selectedChapter='ch1',choice=0,mode='loading',resumeMode='',accept
 let pressed=new Set(),input={},mouse=null,stick=null,touchAtk=false,queuedUntil=0
@@ -37,17 +37,18 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=['0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
         req.onsuccess=()=>{
           const saved=req.result
-          if(key===version&&saved?.nodes?.ch1){
+          if(saved?.nodes?.ch1){
             for(const ch of CHAPTERS){
               if(!saved.nodes[ch.id])saved.nodes[ch.id]={id:ch.id,completed:false,snapshot:null,snapshotRev:0,parentRev:0,story:null}
               if(saved.nodes[ch.id].story)saved.nodes[ch.id].story=normalizeStory(saved.nodes[ch.id].story)
             }
+            if(key!==version)persist(saved)
             return resolve(saved)
           }
           if(key!==version&&saved?.map?.jobs){

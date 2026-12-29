@@ -174,13 +174,20 @@ function engaged(w,e){
   return w.shots.some(s=>s.v===e.id&&living(w.heroes[s.source])||
     s.source===e.id&&living(w.heroes[s.v]))
 }
+function attacking(w,e,u){
+  return e.state==='fight'&&e.foe===u.id||e.attack?.id===u.id||
+    w.shots.some(s=>s.source===e.id&&s.v===u.id)
+}
 function passiveTarget(w,u){
-  // Everyone can attack in reach or approach an ongoing fight. Each hero
-  // picks independently, so a nearer threat can take priority.
+  // Healers stay out of melee unless an enemy is in stick reach or actively attacking them.
+  // All other heroes attack in reach or approach an ongoing fight.
   let target=null,best=Infinity
   for(const e of w.enemies)if(living(e)){
     const d=dist(u,e)
-    if(d<best&&visible(u,e)&&(d<=u.arm.range||engaged(w,e))){
+    const join=u.profile==='healer'
+      ?(d<=u.arm.range||attacking(w,e,u))
+      :(d<=u.arm.range||engaged(w,e))
+    if(d<best&&visible(u,e)&&join){
       target=e;best=d
     }
   }
@@ -268,7 +275,8 @@ function supportOrder(w,u,s,c){
   if(living(v)&&visible(u,v)){
     if(!u.diverted&&dist(u,s)>.01)return null
     const inRange=dist(u,v)<=u.arm.range
-    if(!u.diverted&&!inRange&&!engaged(w,v))return null
+    const aggro=u.profile==='healer'?attacking(w,v,u):engaged(w,v)
+    if(!u.diverted&&!inRange&&!aggro)return null
     // When an earlier hit, interruption or death changed, a formerly idle
     // frame can now be a legal attack. Keep explicit orders over auto-targets.
     return c.target>=0?{target:v.id,sprint:c.sprint}:{seek:true,sprint:c.sprint}
