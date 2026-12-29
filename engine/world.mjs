@@ -5,8 +5,8 @@ import {track,nextFrame,append,seal,command,journal,logEnemy} from './history.mj
 import {buildMap,onDuty,visible,scan,patrol} from './company.mjs'
 export {WIDTH,HEIGHT,ISO,clamp,dist,ground} from './land.mjs'
 import {outfit,selectArm,weapons,collect} from './gear.mjs'
-import {ROSTER,bonus,namesFor,progress,prime,aura} from './heroes.mjs'
-export {ROSTER,learn} from './heroes.mjs'
+import {ROSTER,UNLOCKS,isUnlocked,unlockedList,evaluateUnlocks,normalizeStory,bonus,namesFor,progress,prime,aura} from './heroes.mjs'
+export {ROSTER,UNLOCKS,isUnlocked,unlockedList,normalizeStory,learn} from './heroes.mjs'
 import {mend,HZ,heading,living,emit,rest,prepare,disabled,slowed,locked,attack,resolve,updateShots,patient} from './combat.mjs'
 export {visible} from './company.mjs'
 export {HZ,living}
@@ -25,7 +25,7 @@ function unit(id,kind,x,y,loadout) {
   return {id,kind,type,x,y,px:x,py:y,angle:hero?-.74:2.43,hero,
     ...(hero?{profile:ROSTER[id].profile,level:1,xp:0,skills:{},build:[],mendAt:0,coolUntil:0,primed:false}:{}),
     hp:type.hp,stamina:100,arm,gear,close:false,swings:0,period:arm.cycle,lost:0,stunUntil:0,snareUntil:0,slowUntil:0,pauseUntil:0,exhausted:false,walk:0,step:0,
-    hitAt:-90,hitAngle:0,hitCrit:false,hitLoss:0,dead:0,frozen:0,cut:false,spawn:0,arrived:true,foe:-1,
+    hitAt:-90,hitAngle:0,hitCrit:false,hitLoss:0,dead:0,frozen:0,cut:false,rescued:false,spawn:0,arrived:true,foe:-1,
     attack:null,ready:100,started:-1,sprinting:false,
     target:-1,waypoint:0,lane:0}
 }
@@ -33,16 +33,25 @@ function raider(job,n) {
   const u=onDuty(unit(ROSTER.length+n,job.kind,0,0,job.gear),job,n)
   const title={wander:'Бродяга',ambush:'Разведчик',patrol:'Патрульный',hunter:'Охотник',
     officer:'Офицер',captain:'Капитан',healer:'Целитель'}
+  const roleKey=title[job.role]?job.role:(u.arm.magic?'shaman':u.arm.ranged?'archer':'fighter')
   const name=title[job.role]||(u.arm.magic?'Шаман':u.arm.ranged?'Стрелок':'Боец')
+  u.roleKey=roleKey
   u.type={...u.type,name}
   return u
 }
 export function emptyStory(seed=Math.floor(Math.random()*4294967296)){
-  return {map:buildMap(seed),names:namesFor(seed),pool:3,layer:0,tracks:[],status:[],kills:0,ticks:0,won:false}
+  const unlocked=ROSTER.map((_,i)=>i<3)
+  return {map:buildMap(seed),names:namesFor(seed),pool:3,unlocked,previousUnlocked:unlocked.slice(),
+    deaths:0,peakKills:0,peakTicks:0,layer:0,tracks:[],status:[],kills:0,ticks:0,won:false}
 }
 export function options(story) {
   if(story.won)return []
-  return ROSTER.map((_,i)=>i).filter(i=>i<story.pool&&!story.status[i]?.dead)
+  return unlockedList(story).filter(i=>!story.status[i]?.dead)
+}
+export function rescuersFor(story,heroId){
+  const at=story.status[heroId]?.dead||0
+  if(!at||story.won)return []
+  return options(story).filter(i=>i!==heroId&&(story.status[i]?.saved||0)<at)
 }
 export function begin(story,id){
   if(!options(story).includes(id))throw Error('Герой недоступен')
@@ -51,9 +60,12 @@ export function begin(story,id){
   useCover(story.map.cover)
   const enemies=story.map.jobs.map(raider)
   for(const h of heroes)if(h&&h.id!==id)h.cut=story.status[h.id]?.cut||false
-  const w={map:story.map,names:story.names,pool:story.pool,previous:story.status,pending:false,tick:0,layer:story.layer+1,prior,id,heroes,enemies,actors:[...heroes,...enemies],
+  const unlocked=ROSTER.map((_,i)=>isUnlocked(story,i))
+  const w={map:story.map,names:story.names,pool:unlocked.filter(Boolean).length,unlocked,
+    deaths:story.deaths??Math.max(0,(story.pool||3)-3),peakKills:story.peakKills||0,peakTicks:story.peakTicks||0,
+    previous:story.status,pending:false,tick:0,layer:story.layer+1,prior,id,heroes,enemies,actors:[...heroes,...enemies],
     player:heroes[id],kills:0,events:[],shots:[],readers:ROSTER.map((_,i)=>track(prior[i])),tracks:ROSTER.map(()=>track()),ledger:enemies.map(journal),
-    resume:prior[id]?.length||0,finished:false,won:false}
+    resume:prior[id]?.length||0,finished:false,won:false,hadFuture:false,keepAfterDeath:false}
   // Imported fights keep their original healing rules through the exact
   // resume point. Playing from zero immediately adopts the new rules.
   w.legacyTicks=Math.min(story.legacyTicks||0,w.resume)
@@ -61,6 +73,27 @@ export function begin(story,id){
   while(w.tick<w.resume&&!w.finished) advance(w)
   w.events=[]
   return w
+}
+// Re-simulate the layer from tick 0 without truncating allies when the controlled
+// hero dies at w.tick, letting longer prior branches play out in the changed battle.
+export function continueAfterDeath(story,w){
+  if(!w.player.dead)throw Error('Герой жив')
+  const prior=ROSTER.map((_,i)=>i===w.id?seal(w.tracks[w.id]):story.tracks[i])
+  const previous=ROSTER.map((_,i)=>i===w.id?{...(story.status[i]||{}),build:w.player.build.slice()}:story.status[i])
+  const heroes=ROSTER.map(({kind,x,y},i)=>prior[i]?.length?unit(i,kind,x,y):null)
+  useCover(story.map.cover)
+  const enemies=story.map.jobs.map(raider)
+  for(const h of heroes)if(h&&h.id!==w.id)h.cut=story.status[h.id]?.cut||false
+  const unlocked=ROSTER.map((_,i)=>isUnlocked(story,i))
+  const sim={map:story.map,names:story.names,pool:unlocked.filter(Boolean).length,unlocked,
+    deaths:story.deaths??Math.max(0,(story.pool||3)-3),peakKills:story.peakKills||0,peakTicks:story.peakTicks||0,
+    previous,originalPrevious:story.status,pending:false,tick:0,layer:story.layer+1,prior,id:w.id,heroes,enemies,actors:[...heroes,...enemies],
+    player:heroes[w.id],kills:0,events:[],shots:[],readers:ROSTER.map((_,i)=>track(prior[i])),tracks:ROSTER.map(()=>track()),ledger:enemies.map(journal),
+    resume:w.resume,finished:false,won:false,hadFuture:false,keepAfterDeath:true,legacyTicks:w.legacyTicks||0}
+  const limit=Math.max(w.tick,...prior.map(t=>t?.length||0))+2
+  while(!sim.finished&&sim.tick<limit)advance(sim)
+  sim.finished=true
+  return canon(sim)
 }
 export function closest(u,group,r=Infinity){
   let best=null
@@ -200,7 +233,7 @@ function separate(u,v,space,strength){
 function supportOrder(w,u,s,c){
   // Check a click at the start of the tick, just as live control does.
   // The recorded end position may already be the destination.
-  if(w.tick<=w.resume||c.dx||c.dy||c.go&&dist(u,c.go)>2)return null
+  if(w.tick<=w.resume||(w.keepAfterDeath&&u===w.player)||c.dx||c.dy||c.go&&dist(u,c.go)>2)return null
   const v=w.actors[c.target>=0?c.target:c.seek?s.target:-1]
   if(living(v)&&visible(u,v)){
     if(!u.diverted&&dist(u,s)>.01)return null
@@ -290,11 +323,12 @@ function enemy(w,u){
 }
 
 
-function freeze(w,u,cut){
+function freeze(w,u,cut,rescued=false){
   u.frozen=w.tick
   u.cut=cut
+  u.rescued=rescued
   u.attack=null
-  emit(w,'saved',u)
+  emit(w,'saved',u,{cut,rescued})
 }
 export function advance(w,input={}){
   if(w.finished||w.pending)return
@@ -306,7 +340,7 @@ export function advance(w,input={}){
   }
   for(const u of w.heroes)if(living(u)){
     if(w.tick<=w.prior[u.id]?.length)replay(w,u)
-    else if(u===w.player){
+    else if(u===w.player&&!w.keepAfterDeath){
       control(w,u,input)
       append(w.tracks[u.id],u,input)
     }
@@ -322,14 +356,33 @@ export function advance(w,input={}){
   }
   collect(w)
   w.won=w.kills===w.enemies.length
-  w.finished=w.won||!!w.player.dead
-  progress(w)
-  // Finish the whole tick (including projectiles and simultaneous deaths).
-  // Death of the controlled hero cuts EVERY still-running tape at this instant.
-  // Earlier deaths and already frozen allies keep their own endpoints.
-  for(const u of w.heroes)if(u!==w.player&&living(u)){
-    const ended=w.tick===w.prior[u.id].length
-    if(ended||w.player.dead)freeze(w,u,!ended||u.cut)
+  if(w.keepAfterDeath){
+    for(const u of w.heroes)if(living(u)){
+      const ended=w.tick===w.prior[u.id]?.length
+      if(ended){
+        const rescued=!u.cut&&!!(w.originalPrevious||w.previous)[u.id]?.dead
+        freeze(w,u,u.cut,rescued)
+      }
+    }
+    w.finished=w.won||!w.heroes.some(h=>living(h))
+    progress(w)
+    w.pending=false
+  }else{
+    w.finished=w.won||!!w.player.dead
+    progress(w)
+    // Finish the whole tick (including projectiles and simultaneous deaths).
+    // Death of the controlled hero cuts EVERY still-running tape at this instant.
+    // Earlier deaths and already frozen allies keep their own endpoints.
+    if(w.player.dead){
+      w.hadFuture=w.heroes.some(u=>u&&u!==w.player&&living(u)&&(w.prior[u.id]?.length||0)>w.tick)
+    }
+    for(const u of w.heroes)if(u!==w.player&&living(u)){
+      const ended=w.tick===w.prior[u.id].length
+      if(ended||w.player.dead){
+        const rescued=ended&&!u.cut&&!!w.previous[u.id]?.dead
+        freeze(w,u,!ended||u.cut,rescued)
+      }
+    }
   }
   for(const u of w.enemies)if(u.arrived&&(!u.dead||u.dead===w.tick)){
     logEnemy(w.ledger[u.index],u)
@@ -337,9 +390,19 @@ export function advance(w,input={}){
 }
 export function canon(w) {
   if(!w.finished)throw Error('Бой продолжается')
-  // Replaying a recorded casualty never unlocks the same reinforcement twice.
-  const losses=w.heroes.filter(h=>h?.dead&&!w.previous[h.id]?.dead).length
-  return {map:w.map,names:w.names,...(w.legacyTicks?{legacyTicks:w.legacyTicks}:{}),previousPool:w.pool,pool:Math.min(ROSTER.length,w.pool+losses),layer:w.layer,tracks:w.tracks.map(seal),ticks:w.tick,won:w.won,kills:w.kills,
+  const prevStatus=w.originalPrevious||w.previous
+  // Replaying a recorded casualty never counts the same death twice.
+  const losses=w.heroes.filter(h=>h?.dead&&!prevStatus[h.id]?.dead).length
+  const deaths=(w.deaths||0)+losses
+  const peakKills=Math.max(w.peakKills||0,w.kills)
+  const peakTicks=Math.max(w.peakTicks||0,w.tick)
+  const prevUnlocked=Array.isArray(w.unlocked)?w.unlocked.slice():ROSTER.map((_,i)=>i<(w.pool||3))
+  const unlocked=evaluateUnlocks(prevUnlocked,{deaths,kills:peakKills,ticks:peakTicks})
+  const pool=unlocked.filter(Boolean).length
+  const previousPool=prevUnlocked.filter(Boolean).length
+  return {map:w.map,names:w.names,...(w.legacyTicks?{legacyTicks:w.legacyTicks}:{}),
+    previousPool,pool,previousUnlocked:prevUnlocked,unlocked,deaths,peakKills,peakTicks,
+    layer:w.layer,tracks:w.tracks.map(seal),ticks:w.tick,won:w.won,kills:w.kills,
     status:w.heroes.map(u=>u?{build:u.build,level:u.level,xp:u.xp,dead:u.dead,saved:u.frozen,cut:!!u.frozen&&u.cut,hp:u.hp}:null)}
 }
 export function pose(u,t){

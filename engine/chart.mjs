@@ -39,7 +39,7 @@ export function chart(canvas){
     ctx.strokeStyle='#edd39796';ctx.lineWidth=1.8
     ctx.strokeRect(cam.x*fx,cam.y*fy,cam.w*fx,cam.h*fy)
     for(const u of w.enemies)if(living(u)&&visible(w.player,u))marker(u,5.6,u.state==='report'?'#ffb236':'#ff5544')
-    for(const u of w.heroes)if(u&&u!==w.player&&!u.dead)marker(u,6,'#6bf2ff')
+    for(const u of w.heroes)if(u&&u!==w.player&&!u.dead&&!u.frozen)marker(u,6,'#6bf2ff')
     marker(w.player,8,'#ffe6a0')
     ctx.save();ctx.translate(w.player.x*fx,w.player.y*fy);ctx.rotate(w.player.angle)
     ctx.beginPath();ctx.moveTo(10,-5);ctx.lineTo(20,0);ctx.lineTo(10,5);ctx.fill()

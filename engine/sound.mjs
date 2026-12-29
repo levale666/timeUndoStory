@@ -46,6 +46,8 @@ function scrape(hz,to,length,vol,tone=false,delay=0){
 }
 export function click(){scrape(1650,650,.09,.31);scrape(335,105,.072,.12,true)}
 export function rewind(){scrape(90,3210,.88,.68);scrape(112,25,.7,.44,true,.075);scrape(2200,144,.45,.36,false,.29)}
+export function rescued(){scrape(440,880,.32,.26,true,0);scrape(660,1320,.36,.24,true,.07);scrape(880,1760,.44,.22,true,.15)}
+export function listen(){scrape(520,780,.26,.18,true,0);scrape(1180,420,.34,.14,false,.03)}
 export function foley(w){
   if(!enabled)return
   const p=w.player
@@ -70,7 +72,7 @@ export function foley(w){
       if(u.gear.leather||u.gear.helmet)scrape(5100,1395,.21,.47*volume)
       if(e.crit||u.dead)scrape(104,30,.28,.55*volume,true,.008)
     }
-    if(e.kind==='saved'&&!w.finished)rewind()
+    if(e.kind==='saved'&&!w.finished){if(e.rescued)rescued();else rewind()}
     if(e.kind==='death')scrape(96,28,.36,.36,true)
   }
 }
