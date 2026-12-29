@@ -20,8 +20,11 @@ export const TYPES=[
  ['Скелет','sword',94,218,.83],['Лютый волк','fangs',80,278,.79],
  ['Пещерный тролль','maul',235,176,1.15],['Тёмный культист','hex',92,216,.83]
 ].map(([name,key,hp,speed,size])=>({name,key,weapon:weapons[key].name,hp,speed,size}))
+export function isDynamicMap(map){
+  return Boolean(map&&map.chapter&&map.chapter!=='classic'&&(map.layoutVersion>=2||Array.isArray(map.chests)))
+}
 export function ensureLayout(map){
-  if(map&&map.chapter&&map.chapter!=='classic'&&!map.layout){
+  if(isDynamicMap(map)&&!map.layout){
     map.layout=buildChapterLand(map.chapter,map.seed)
   }
   return map

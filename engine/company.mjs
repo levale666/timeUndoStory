@@ -105,7 +105,7 @@ export function buildMap(seed,chapter='classic'){
     add(slots('spikes',0,'ambush',{},2),[choose([[1020,760],[1180,680],[940,860]])],0,0,10)
     add(slots('sling',0,'patrol',{},1),[[1540,1140],[1780,1100],[1940,900],[1680,980]],50,34,18)
     post(2,[2040,520],[ordinary('club',2,2),ordinary(choose(['sling','stone']),2,1)],1)
-    return {seed,chapter,layout,cover,jobs,chests}
+    return {seed,chapter,layoutVersion:2,layout,cover,jobs,chests}
   }
 
   // Chapter 2: Woodland Road & Fork (3840x2560, 9 goblins Lv 1-3 + 2 optional Dire Wolves)
@@ -118,7 +118,7 @@ export function buildMap(seed,chapter='classic'){
     post(3,[3220,660],[ordinary('club',3,2),ordinary(choose(['sling','stone']),3,2),officer(nextOfficer(),3,3)],1)
     // Optional Dire Wolves prowling the northern pine woods
     post(0,[1340,780],[wolf(0,2),wolf(0,2)],2,{optional:true})
-    return {seed,chapter,layout,cover,jobs,chests}
+    return {seed,chapter,layoutVersion:2,layout,cover,jobs,chests}
   }
 
   // Chapter 3: Stone Heights (4864x3200, 12 goblins Lv 2-4 + 2 optional Dire Wolves)
@@ -131,7 +131,7 @@ export function buildMap(seed,chapter='classic'){
     post(4,[4080,680],[ordinary('club',4,3),ordinary(normal(),4,3),officer(nextOfficer(),4,4)],0)
     // Optional Wolf pack guarding the rocky side canyon
     post(0,[2620,2360],[wolf(0,3),wolf(0,3)],2,{optional:true})
-    return {seed,chapter,layout,cover,jobs,chests}
+    return {seed,chapter,layoutVersion:2,layout,cover,jobs,chests}
   }
 
   // Chapter 4: Forward Camp (5632x3712, NW->SE, 15 goblins Lv 2-4 + 1 optional Cave Troll!)
@@ -146,7 +146,7 @@ export function buildMap(seed,chapter='classic'){
     post(4,[4680,2880],[ordinary('club',4,3),ordinary(normal(),4,3),slots('cross',4,'healer',{},3),officer(nextOfficer(),4,4)],0)
     // Optional Cave Troll lurking in the northeastern rocky ravine!
     add(troll(0,4),[[4540,1120],[4740,1240],[4460,1260]],34,110,18,{optional:true})
-    return {seed,chapter,layout,cover,jobs,chests}
+    return {seed,chapter,layoutVersion:2,layout,cover,jobs,chests}
   }
 
   // Chapter 5A: FORGOTTEN CRYPT (DUNGEON, 4096x2816, Skeletons + Cultists + Relic Chest + optional Troll!)
@@ -160,7 +160,7 @@ export function buildMap(seed,chapter='classic'){
     add(troll(0,5),[[3140,2080],[3340,1980],[2980,2160]],34,95,16,{optional:true})
     // Relic Chest in the deep crypt vault (reward carries over to Ch 6!)
     addChest(3520,520,'crypt_relic','relic')
-    return {seed,chapter,layout,cover,jobs,chests}
+    return {seed,chapter,layoutVersion:2,layout,cover,jobs,chests}
   }
 
   // Chapter 5B: MOUNTAIN PASS (5120x3456, Goblins + Wolves + 2 Trolls — frees Roland & Kiran!)
@@ -172,7 +172,7 @@ export function buildMap(seed,chapter='classic'){
     post(5,[4320,620],[ordinary('club',5,4),slots('cross',5,'healer',{},4),officer(nextOfficer(),5,4),troll(5,5)],0)
     // Optional Wolf ambush pair on the western ridge
     post(0,[1160,1740],[wolf(0,4),wolf(0,4)],2,{optional:true})
-    return {seed,chapter,layout,cover,jobs,chests}
+    return {seed,chapter,layoutVersion:2,layout,cover,jobs,chests}
   }
 
   // Chapter 6: THE BLACK CITADEL (HUGE 7680x5120, mixed army + Captain Lv 6 + optional chests!)
@@ -198,7 +198,7 @@ export function buildMap(seed,chapter='classic'){
     // Optional Eastern Ravine Troll + Wolf guarding a second chest
     post(0,[5980,2860],[troll(0,5),wolf(0,4)],1,{optional:true})
     addChest(6080,2820,'citadel_flank_chest','relic')
-    return {seed,chapter,layout,cover,jobs,chests}
+    return {seed,chapter,layoutVersion:2,layout,cover,jobs,chests}
   }
 
   // Classic 6144x4096 sandbox (default for existing tests)
@@ -225,7 +225,7 @@ export function buildMap(seed,chapter='classic'){
 }
 
 export function onDuty(u,job,index){
-  const p=job.points[0]
+  const p=ground(job.points[0].x,job.points[0].y)
   return Object.assign(u,p,{px:p.x,py:p.y,angle:job.angle,duty:job,index,state:job.role,optional:Boolean(job.optional),
     waypoint:job.points.length>1?1:0,until:job.until,memory:null,foe:-1,target:-1,
     nextReport:0,relief:-1,flightHits:0,searchAt:0})
