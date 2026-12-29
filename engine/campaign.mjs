@@ -8,25 +8,26 @@ export const CHAPTERS=[
   {
     id:'ch1',index:1,next:['ch2'],parent:null,pos:{x:13,y:54},
     enemies:6,levels:[1,2],
-    heroes:[0,1],start:[0,1],
+    heroes:[0,1],start:[0],
+    customUnlocks:{1:{id:1,type:'deathOrTime',deaths:1,ticks:25*30}},
     seedSalt:0x101
   },
   {
     id:'ch2',index:2,next:['ch3'],parent:'ch1',pos:{x:38,y:34},
     enemies:10,levels:[1,3],
-    heroes:[0,1,2,3],start:[0,1,2],
+    heroes:[0,1,2],start:[0,1,2],
     seedSalt:0x202
   },
   {
     id:'ch3',index:3,next:['ch4'],parent:'ch2',pos:{x:63,y:62},
     enemies:15,levels:[2,4],
-    heroes:[0,1,2,3,4,5],start:[0,1,2,3],
+    heroes:[0,1,2,3],start:[0,1,2],
     seedSalt:0x303
   },
   {
     id:'ch4',index:4,next:[],parent:'ch3',pos:{x:87,y:44},
     enemies:20,levels:[2,5],
-    heroes:[0,1,2,3,4,5,6,7],start:[0,1,2,3,4,5],
+    heroes:[0,1,2,3,4,5,6,7],start:[0,1,2,3],
     seedSalt:0x404
   }
 ]
@@ -37,6 +38,7 @@ export function chapterById(id){return CHAPTER_MAP[id]||CHAPTERS[0]}
 export function chapterUnlockRules(chapter){
   return ROSTER.map((_,i)=>{
     if(!chapter.heroes.includes(i))return {id:i,type:'locked'}
+    if(chapter.customUnlocks?.[i])return chapter.customUnlocks[i]
     if(chapter.start.includes(i))return {id:i,type:'start'}
     return UNLOCKS[i]
   })

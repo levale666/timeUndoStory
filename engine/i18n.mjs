@@ -97,10 +97,10 @@ export const LOCALES={
       ch4:'The Captain\'s Camp'
     },
     chapterDesc:{
-      ch1:'Two villagers face the first raiders in the burning streets. Learn to turn a fatal first attempt into a timely rescue.',
-      ch2:'Patrols and a goblin messenger guard the central road. Intercept the alarm, welcome the Mage and Healer, and master timeline branching.',
-      ch3:'Goblin officers hold the forest outposts with spells, bows, and shields. The Elder and exiled Archer join a growing six-hero squad.',
-      ch4:'All twenty goblins and the Captain\'s heavily guarded camp await. Bring every survivor you saved — or return to earlier chapters to strengthen them.'
+      ch1:'Branor faces the burning village alone at first. Hold out or fall — and a hidden ally steps from the woods to rewrite your fate.',
+      ch2:'Patrols and a goblin messenger guard the central road. Intercept the alarm with a tight three-hero squad (Blacksmith, Huntress, Mage).',
+      ch3:'Goblin officers hold the forest outposts with spells, bows, and shields. The Healer joins your four-hero squad for a true tactical test.',
+      ch4:'All twenty goblins and the Captain\'s heavily guarded camp await. Elder, Archer, Guard, and Noblewoman reinforce the final siege.'
     },
     // Branch choice modal on early death or mid-battle hero switch
     branchTitle:'Choose the Timeline',
@@ -299,10 +299,10 @@ export const LOCALES={
       ch4:'Лагерь капитана'
     },
     chapterDesc:{
-      ch1:'Двое жителей против первых налётчиков в горящей деревне. Компактный бой, чтобы прочувствовать спасение сквозь время.',
-      ch2:'Патрули и гоблин-вестовой держат центральный тракт. Перехватите тревогу, встречайте Мага и Знахарку и управляйте ветками времени.',
-      ch3:'Офицеры гоблинов укрепили лесные посты магией, луками и щитами. К отряду присоединяются Староста и изгнанный Лучник.',
-      ch4:'Все двадцать гоблинов и укреплённый лагерь Капитана. Ведите выживших вперёд — или откатитесь к прошлым главам за лучшей прокачкой.'
+      ch1:'Бранор выходит на пепелище в одиночку. Выдержите натиск или падите — и из леса выйдет скрытая подмога, чтобы переписать бой.',
+      ch2:'Патрули и гоблин-вестовой держат центральный тракт. Перехватите тревогу компактным отрядом из трёх героев (Кузнец, Охотница, Маг).',
+      ch3:'Офицеры гоблинов укрепили лесные посты магией, луками и щитами. К четвёрке присоединяется Знахарка — начинается настоящая тактика.',
+      ch4:'Все двадцать гоблинов и укреплённый лагерь Капитана. По ходу штурма подтянутся Староста, Лучник, Стражник и Дворянка.'
     },
     // Branch choice modal on early death or mid-battle hero switch
     branchTitle:'Выбор ветки времени',
