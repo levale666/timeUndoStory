@@ -1,3 +1,5 @@
+import {ACTORS,SHADOW} from './actors.mjs'
+import {span} from './crypt.mjs'
 import {props,revision,WIDTH,HEIGHT,currentBiome} from './land.mjs'
 
 export const atlases=['wood','ruins','outpost','crags']
@@ -24,6 +26,39 @@ let scenery=[],loaded=-1
 
 export function clearScenery(){scenery=[];loaded=-1}
 
+// Map space light positions are shared by the ground and the articulated models.
+function prepareScenery(){
+  if(loaded!==revision){loaded=revision;scenery=props.map(propInfo)}
+}
+const lightData=new Float32Array(8*8)
+export function lighting(w,cam,t){
+  prepareScenery()
+  const local=[]
+  function push(x,y,z,r,red,green,blue){
+    if(x<cam.x-r||x>cam.x+cam.w+r||y<cam.y-r||y>cam.y+cam.h+r)return
+    const d=(w.player.x-x)**2+(w.player.y-y)**2
+    local.push({d,data:[x,y*1.5,z,r,red,green,blue,0]})
+  }
+  for(const p of scenery)if(p.flame){
+    const f=p.flame,a=1+.084*Math.sin(t*.27+p.i)+.09*Math.sin(t*.73)
+    push(f.x,p.y,p.volume?80*p.volume.n:54,Math.min(395,155+161*f.s),3.8*a,1.09*a,.24*a)
+  }
+  for(const h of w.heroes)if(h&&!h.frozen&&!h.dead){
+    if(t-h.castAt<15||t-h.healAt<10&&h.healTint===0x60ff83)
+      push(h.x,h.y,46,148,.16,2.1,.85)
+    else if(h.arm.magic&&h.attack)push(h.x,h.y,63,185,.3,1.1,2.16)
+  }
+  for(const shot of w.shots)if(shot.arm.magic){
+    const target=w.actors[shot.v],frac=Math.min(1,(t-shot.at)/(shot.end-shot.at))
+    if(target&&w.actors[shot.source]?.hero)
+      push(shot.x+(target.x-shot.x)*frac,shot.y+(target.y-shot.y)*frac,36,155,.28,1.6,3.15)
+  }
+  local.sort((a,b)=>a.d-b.d)
+  const count=Math.min(8,local.length)
+  for(let i=0;i<count;i++)lightData.set(local[i].data,i*8)
+  return {data:lightData,count,crypt:currentBiome==='crypt'}
+}
+
 function propInfo(p,i){
   const hash=Math.floor(p.x*.63+p.y*1.37)%13
   let sheet=p.atlas==='crypt'?5:atlases.indexOf(p.atlas),kind=p.kind
@@ -41,18 +76,36 @@ function propInfo(p,i){
   const flame=fire?{x:p.x+(p.kind===1&&sheet===1?.22:.016)*w*(p.flip?-1:1),y:p.y-h*(base-dy),s:sheet===5?w/140:sheet===2?w/92:sheet===4?w/438:w/322}:null
   // Crypt props & treasure chests live at CRYPT_SHEET (LRU slot), so they work in both crypts and surface maps.
   const texSheet=sheet===5?CRYPT_SHEET:sheet===4?15:9+sheet
-  return {x:p.x,y:p.y,left:p.x-w*.5,top:p.y-h*base,w,h,tree,sheet:texSheet,box,flame,i,base,
+  return {kind,x:p.x,y:p.y,left:p.x-w*.5,top:p.y-h*base,w,h,tree,sheet:texSheet,box,flame,i,base,
     shadow:[box[0],sy+sh,box[2],-sh],
     standing:p.occludes,c:sheet===5?0xdbe0e8:p.atlas==='crags'?0xcbd6da:sheet===0&&kind===4?0x837c72:p.atlas==='wood'?0xcdd6dc:0xffffff}
 }
+function nearby(p,cam){
+  return p.left<=cam.x+cam.w+110&&p.top<=cam.y+cam.h+110&&p.left+p.w>=cam.x-110&&p.top+p.h>=cam.y-115
+}
+export function architecture(cam){
+  prepareScenery()
+  const volumes=[]
+  for(const p of scenery)if(p.sheet===CRYPT_SHEET&&p.kind<4&&nearby(p,cam)){
+    const angle=p.kind===0?.34:p.kind===1?(p.box[2]<0?-.63:.63):p.kind===2?0:-.12
+    const n=p.w/span[p.kind]
+    p.volume={x:p.x,y:p.y,prop:p.kind,angle,n}
+    if(p.flame)p.flame.y=p.y-n*63
+    volumes.push(p.volume)
+  }
+  return volumes
+}
 export function landscape(gpu,cam,t,player,sprite){
-  if(loaded!==revision){loaded=revision;scenery=props.map(propInfo)}
+  prepareScenery()
   const local=[],fires=[]
   gpu.draw(0,0,0,WIDTH,HEIGHT,[0,0,1536,1024])
   for(const p of scenery){
-    if(p.left>cam.x+cam.w+110||p.top>cam.y+cam.h+110||p.left+p.w<cam.x-110||p.top+p.h<cam.y-115)continue
+    if(!nearby(p,cam))continue
     const {x,y,w,h,tree,box,sheet,standing,flame}=p
-    if(tree||standing)gpu.draw(sheet,x-w*.34,y-h*.39*(1-p.base),w,h*.39,p.shadow,0,.095,0,0,0,w*.39)
+    if(p.volume){
+      const {left,top,n,width,height,frame}=p.volume
+      gpu.draw(SHADOW,left+32*n,top+(154-104/1.5)*n,width,height/1.5,frame,0,.41)
+    }else if(tree||standing)gpu.draw(sheet,x-w*.34,y-h*.39*(1-p.base),w,h*.39,p.shadow,0,.095,0,0,0,w*.39)
     sprite('shadow',x,y-h*.022,w*(tree?.59:1.12),w*(tree?.16:.46),0x0c0a09,standing?.57:.34)
     if(flame){
       fires.push(flame)
@@ -64,7 +117,12 @@ export function landscape(gpu,cam,t,player,sprite){
     const {w,h,x,y,left,top,box,tree,sheet,c,standing,flame}=p
     const covers=standing&&player.y<=y&&player.y>top-13&&Math.abs(player.x-x)<w*.43
     const wind=tree?Math.sin(t*.065+x)*w*.009:0
-    gpu.draw(sheet,left,top,w,h,box,c,covers?.33:1,0,0,0,wind)
+    if(p.volume){
+      const b=p.volume
+      const behind=flame&&player.y<=y&&player.y>top-18&&Math.abs(player.x-x)<w*.5
+      gpu.draw(ACTORS,b.left,b.top,b.width,b.height,b.frame,0xffffff,covers||behind?.29:1)
+      if(behind)return
+    }else gpu.draw(sheet,left,top,w,h,box,c,covers?.33:1,0,0,0,wind)
     if(!flame||covers)return
     const a=flame.x,b=flame.y,s=flame.s
     sprite('glow',a,b,s*210,s*226,0xff620c,.73+.13*Math.sin(t*.42+p.i),1)

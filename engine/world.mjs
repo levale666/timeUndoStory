@@ -129,6 +129,7 @@ export function begin(story,id){
   // Imported fights keep their original healing rules through the exact
   // resume point. Playing from zero immediately adopts the new rules.
   w.legacyTicks=Math.min(story.legacyTicks||0,w.resume)
+  w.legacyDollTicks=Math.min(story.legacyDollTicks||0,w.resume)
   // Reconstruct the canonical prefix through the frame on which this hero was saved.
   while(w.tick<w.resume&&!w.finished) advance(w)
   w.events=[]
@@ -179,6 +180,7 @@ export function continueBranch(story,w){
     previous,originalPrevious:story.status,pending:false,tick:0,layer:story.layer+1,prior,id:w.id,heroes,enemies,chests,actors:[...heroes,...enemies],
     player:heroes[w.id],kills:0,requiredKills:0,requiredTotal,events:[],shots:[],readers:roster.map((_,i)=>track(prior[i])),tracks:roster.map(()=>track()),ledger:enemies.map(journal),
     resume:w.resume,finished:false,won:false,suspended:w.suspended,hadFuture:false,keepAfterDeath:true,legacyTicks:w.legacyTicks||0}
+  sim.legacyDollTicks=w.legacyDollTicks||0
   const limit=Math.max(w.tick,...prior.map(t=>t?.length||0))+2
   while(!sim.finished&&sim.tick<limit)advance(sim)
   sim.finished=true
@@ -336,7 +338,7 @@ function supportOrder(w,u,s,c){
   if(living(v)&&visible(u,v)){
     if(!u.diverted&&dist(u,s)>.01)return null
     const inRange=dist(u,v)<=u.arm.range
-    const aggro=u.profile==='healer'?attacking(w,v,u):engaged(w,v)
+    const aggro=u.gear.doll?attacking(w,v,u):engaged(w,v)
     if(!u.diverted&&!inRange&&!aggro)return null
     // When an earlier hit, interruption or death changed, a formerly idle
     // frame can now be a legal attack. Keep explicit orders over auto-targets.
@@ -472,6 +474,10 @@ export function advance(w,input={}){
   useMap(w.map)
   w.tick++
   w.events.length=0
+  // Reproduce old no-damage swings only while rebuilding an imported saved prefix.
+  if(w.legacyDollTicks&&w.tick===1){
+    for(const h of w.heroes)if(h?.gear.doll)h.gear.ranged=h.gear.doll
+  }
   for(const u of w.actors)if(u&&!u.dead&&!u.frozen){
     prepare(w,u)
   }
@@ -526,6 +532,13 @@ export function advance(w,input={}){
   for(const u of w.enemies)if(u.arrived&&(!u.dead||u.dead===w.tick)){
     logEnemy(w.ledger[u.index],u)
   }
+  if(w.legacyDollTicks&&(w.tick===w.legacyDollTicks||w.finished)){
+    for(const h of w.heroes)if(h?.gear.doll){
+      h.gear.ranged=null
+      if(h.attack?.arm.mode==='heal')h.attack=null
+      h.arm=selectArm(h)
+    }
+  }
 }
 export function canon(w) {
   if(!w.finished)throw Error('Бой продолжается')
@@ -548,6 +561,7 @@ export function canon(w) {
     ...(w.unlockRules?{unlockRules:w.unlockRules}:{}),
     ...(w.carryOver?{carryOver:w.carryOver}:{}),
     ...(w.legacyTicks?{legacyTicks:w.legacyTicks}:{}),
+    ...(w.legacyDollTicks?{legacyDollTicks:w.legacyDollTicks}:{}),
     previousPool,pool,previousUnlocked:prevUnlocked,unlocked,deaths,peakKills,peakTicks,
     layer:w.layer,tracks:w.tracks.map(seal),ticks:w.tick,won:w.won,kills:w.kills,
     requiredKills:w.requiredKills,requiredTotal:w.requiredTotal,

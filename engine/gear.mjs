@@ -106,7 +106,9 @@ export function selectArm(u,d=Infinity){
 export function gearLine(u){
   const g=u.gear
   const reserve=u.profile==='archer'||u.profile==='ranger'?(u.arm.ranged?g.melee:g.ranged):null
-  return [g.doll,u.arm.key,reserve,g.shield,g.helmet,g.mail?'mail':null,g.leather?'leather':null].filter(Boolean)
+  const weight=u.armorPieces?.chest?.weight
+  const chest=weight==='cloth'?'robe':g.mail||weight==='heavy'?'mail':g.leather?'leather':null
+  return [...new Set([g.doll,u.arm.key,reserve,g.shield,g.helmet,chest].filter(Boolean))]
 }
 const higher=(slot,key,base)=>ranks[slot].indexOf(key)>ranks[slot].indexOf(base)
 

@@ -2,7 +2,7 @@ import {skillBranchesFor,HP_STEP,UNLOCKS,xpNeeded,namesFor,partyOrder,isUnlocked
 import {CHAPTERS,chapterById,emptyCampaign,isChapterOpen,parentSnapshot,hasUpdatedParent,createChapterStory,recordChapterOutcome,migrateToCampaign,unloadStoryMap} from './engine/campaign.mjs'
 import {SANDBOX_WEAPONS} from './engine/sandbox-data.mjs'
 import {buildSandboxMap} from './engine/sandbox-map.mjs'
-import {emptySandbox,ensureSandboxLevel,rollTavern,createSandboxStory,applySandboxVictory,migrateSandboxPortraits} from './engine/sandbox.mjs'
+import {emptySandbox,ensureSandboxLevel,rollTavern,createSandboxStory,applySandboxVictory,migrateSandboxPortraits,migrateHealingFocus,changedSquad} from './engine/sandbox.mjs'
 import {createSandboxUI,heroClassLabel,sandboxPortraitPosition} from './engine/sandbox-ui.mjs'
 import {LANGUAGES,getLang,setLang,t,tSb,tWeapon,tRole,tHeroClass,tHeroBio,tSkill,tChapterTitle,tChapterDesc,tChapterReward} from './engine/i18n.mjs'
 import {chart} from './engine/chart.mjs'
@@ -21,9 +21,12 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.14'
+const version='0.1.4.0'
 const sandboxKey='sandbox_'+version
 const UI_ZOOM_KEY='timeUndoStory.uiZoom'
+const MODEL_KEY='timeUndoStory.models3d'
+let useModels=true
+try{useModels=localStorage.getItem(MODEL_KEY)!=='off'}catch{}
 let uiZoom=1
 try{const z=Number(localStorage.getItem(UI_ZOOM_KEY));if([.85,1,1.15,1.3].includes(z))uiZoom=z}catch{}
 document.documentElement.style.setProperty('--ui-zoom',String(uiZoom))
@@ -61,7 +64,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=[version,'0.1.3.13','0.1.3.12','0.1.3.11','0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=[version,'0.1.3.14','0.1.3.13','0.1.3.12','0.1.3.11','0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -96,7 +99,7 @@ async function loadCampaign(){
 }
 async function loadSandbox(){
   if(!saveDB)return emptySandbox()
-  const keys=[sandboxKey,'sandbox_0.1.3.13','sandbox_0.1.3.12','sandbox_0.1.3.11','sandbox_0.1.3.10','sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
+  const keys=[sandboxKey,'sandbox_0.1.3.14','sandbox_0.1.3.13','sandbox_0.1.3.12','sandbox_0.1.3.11','sandbox_0.1.3.10','sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
   return new Promise(resolve=>{
     function read(idx){
       try{
@@ -111,6 +114,7 @@ async function loadSandbox(){
                 lv.story=null
                 upgraded=true
               }
+              if(migrateHealingFocus(lv.story))upgraded=true
               if(lv.cleared&&lv.revealed===undefined){lv.revealed=true;upgraded=true}
             }
             if(Array.isArray(sb.tavern)&&sb.tavern.some(o=>o.cost===97)){
@@ -189,7 +193,7 @@ function openSandboxLevel(level,forceFresh=false){
   rescueHint=null
   pendingBranch=null
   const lv=sandbox.levels[level]
-  if(forceFresh||!lv?.story||lv.story.won||!options(lv.story).length){
+  if(forceFresh||!lv?.story?.layer||lv.story.won||!options(lv.story).length){
     story=createSandboxStory(sandbox,level,forceFresh)
     persistSandbox()
   }else{
@@ -644,6 +648,10 @@ function openSettings(fromMode=mode){
   if(document.fullscreenEnabled){
     toggleRow(t('fullscreenLabel'),!!document.fullscreenElement,()=>toggleFullscreen())
   }
+  toggleRow(t('modelsLabel'),useModels,()=>{
+    audio.click();useModels=!useModels
+    try{localStorage.setItem(MODEL_KEY,useModels?'on':'off')}catch{}
+  })
   toggleRow(t('diagnosticsLabel'),detail,()=>{audio.click();detail=!detail})
   const zoomRow=document.createElement('div');zoomRow.className='set-row'
   const zLbl=document.createElement('span');zLbl.textContent=t('uiScaleLabel')
@@ -853,7 +861,7 @@ async function fight(){
   releaseScene()
   w=begin(story,choice)
   try{
-    scene=await createScene(field,()=>{if(mode==='play')pause()},story.map)
+    scene=await createScene(field,()=>{if(mode==='play')pause()},story.map,useModels?'3d':'sprite')
   }catch(e){
     console.error(e)
     scene=null
@@ -1065,8 +1073,9 @@ function controls(){
   }
   return {...extra,...input,sprint,seek:seek||!!mouse?.attack}
 }
-let modalParentMode=''
-function popup(title,action,yes,no){
+let modalParentMode='',decline=null
+function popup(title,action,yes,no,onBack=null){
+  decline=onBack
   modalParentMode=mode
   mode='dialog';accept=action
   clearInput()
@@ -1097,7 +1106,17 @@ async function toggleFullscreen(){
 const sandboxUI=createSandboxUI({
   getSandbox:()=>sandbox,
   persistSandbox:()=>persistSandbox(),
-  onEnterBattle:lv=>openSandboxLevel(lv,false),
+  onEnterBattle:level=>{
+    const saved=sandbox.levels[level]?.story
+    if(saved?.layer&&options(saved).length&&changedSquad(sandbox,saved)){
+      popup(tSb('savedSquad'),()=>{
+        story=createSandboxStory(sandbox,level,false)
+        rescueHint=pendingBranch=null
+        persistSandbox()
+        menu()
+      },tSb('newSquad'),tSb('oldSquad'),()=>openSandboxLevel(level,false))
+    }else openSandboxLevel(level,false)
+  },
   onOpenSettings:()=>openSettings('sandbox'),
   onConfirmAction:(msg,confirmText,onYes)=>popup(msg,()=>{show('#modal',false);mode='sandbox';onYes()},confirmText,t('cancel')),
   click:()=>{audio.activate();audio.click()}
@@ -1134,7 +1153,7 @@ $('#reset').onclick=()=>{
     else openChapter(story.chapter||'ch1',true)
   },isSb?tSb('confirmResetLevelYes'):t('confirmResetChapterYes'),t('cancel'))
 }
-$('#back').onclick=()=>modalParentMode==='play'?switchHeroCommit():unpause()
+$('#back').onclick=()=>decline?decline():modalParentMode==='play'?switchHeroCommit():unpause()
 $('#confirm').onclick=()=>accept()
 $('#fight').onclick=fight
 $('#stop').onclick=pause
@@ -1243,7 +1262,7 @@ window.onblur=()=>{clearInput();if(mode==='play')pause()}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
 window.onresize=()=>{
   scene?.resize()
-  if(scene&&(mode==='growth'||mode==='branch'||mode==='dialog'&&resumeMode==='play'))scene.paint(w,0,0)
+  if(scene&&(mode==='growth'||mode==='branch'||mode==='dialog'&&modalParentMode==='play'))scene.paint(w,0,0)
 }
 for(let i=0;i<60;i++){
   const spark=document.createElement('i')

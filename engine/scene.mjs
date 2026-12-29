@@ -1,8 +1,9 @@
-import {landscape,atlases,CHEST_BOX,CRYPT_SHEET,clearScenery} from './scenery.mjs'
+import {landscape,atlases,CHEST_BOX,CRYPT_SHEET,clearScenery,lighting,architecture} from './scenery.mjs'
 import {WIDTH,HEIGHT,ISO,clamp,living,closest,pose,TYPES,visible,currentBiome,unloadLand} from './world.mjs'
 import {bakeBiomeMask} from './land.mjs'
 import {upgrade,gearLine,itemTile,isGoldItem} from './gear.mjs'
-import {batch} from './batch.mjs'
+import {batch,context} from './batch.mjs'
+import {actorPass,ACTORS,SHADOW} from './actors.mjs'
 import {effects} from './effects.mjs'
 
 const PI=Math.PI,full=PI*2,white=0xffffff,red=0xe52c1a,ice=0x6afafa,gold=0xffc977,relicGold=0xffe07d
@@ -22,9 +23,15 @@ async function index(i){
 function blankPixel(){
   const c=document.createElement('canvas');c.width=c.height=2;return c
 }
-export async function createScene(canvas,interrupt,map=null){
+export async function createScene(canvas,interrupt,map=null,renderer='3d'){
   const {canvas:fx,tiles}=effects()
   const isCrypt=map?.layout?.biome==='crypt'
+  const gl=context(canvas)
+  let actors=null
+  if(gl&&renderer!=='sprite'){
+    try{actors=actorPass(gl)}
+    catch(err){console.warn('3D unavailable, using sprite sheets',err)}
+  }
   // Load only the unit models actually needed for this chapter (all 8 heroes + chapter monster kinds).
   const needed=new Set([0,1,2,7,8,9,10,11])
   if(map?.jobs?.length)for(const j of map.jobs)needed.add(j.kind)
@@ -39,19 +46,28 @@ export async function createScene(canvas,interrupt,map=null){
     biomeTask,
     load('ash'),
     load('crypt-props'),
-    Promise.all(TYPES.map((_,i)=>needed.has(i)?load('unit-'+i):Promise.resolve(blankPixel()))),
-    Promise.all(TYPES.map((_,i)=>needed.has(i)?index(i):Promise.resolve(null)))
+    Promise.all(TYPES.map((_,i)=>!actors&&needed.has(i)?load('unit-'+i):Promise.resolve(blankPixel()))),
+    Promise.all(TYPES.map((_,i)=>!actors&&needed.has(i)?index(i):Promise.resolve(null)))
   ])
   // Slot map: 0=ground, 1=fx, 2..8=unit-0..6, 9..12=wood/ruins/outpost/crags,
-  // 13=earth/stone2, 14=biomeMask, 15=ash, 16..24=unit-7..15, 25=CRYPT_SHEET (crypt-props & chests).
+  // 13=earth, 14=biomeMask, 15=ash, 16..28=unit-7..19, 29=crypt props. Slots 30–31 are generated per frame.
   const sheets=[groundImg,fx,...models.slice(0,7),...atlasImgs,earthImg,biomeImg,ashImg,...models.slice(7),cryptPropsImg]
-  const sheet=kind=>kind<7?2+kind:16+kind-7
-  const restore=ok=>{if(ok){gpu=batch(canvas,sheets,restore);gpu.configure(WIDTH/1536,currentBiome==='crypt')}else interrupt()}
-  let gpu=batch(canvas,sheets,restore),zoom=1,zoomGoal=1,marker=null,focus=-1,disposed=false
+  const sheet=kind=>actors?ACTORS:kind<7?2+kind:16+kind-7
+  const lost=e=>{e.preventDefault();interrupt()}
+  const restore=()=>{
+    if(disposed)return
+    if(actors)actors=actorPass(gl)
+    gpu=batch(canvas,sheets,actors?.atlas)
+    gpu.configure(WIDTH/1536,currentBiome==='crypt')
+    if(lastWorld)paint(lastWorld,0,0)
+  }
+  let gpu=batch(canvas,sheets,actors?.atlas),zoom=1,zoomGoal=1,marker=null,focus=-1,disposed=false,lastWorld
+  canvas.addEventListener('webglcontextlost',lost)
+  canvas.addEventListener('webglcontextrestored',restore)
   gpu.configure(WIDTH/1536,isCrypt)
   const still=matchMedia('(prefers-reduced-motion: reduce)')
   let followX=0,followY=0,kickX=0,kickY=0
-  let parts=[],bodies=[],damages=[],trails=[],impacts=[],rescues=[],quality=1
+  let parts=[],bodies=[],damages=[],trails=[],impacts=[],rescues=[],mends=[],quality=1
   let listenUntil=0,listenAt=0
   const cam={x:0,y:0,w:1150,h:700}
   const sprite=(name,x,y,w,h,color=white,alpha=1,add=0,rot=0)=>
@@ -66,6 +82,10 @@ export async function createScene(canvas,interrupt,map=null){
     lastGear=key
     const ctx=c.getContext('2d')
     ctx.clearRect(0,0,c.width,c.height)
+    const size=Math.min(76,c.width/gear.length)
+    ctx.save()
+    ctx.translate(0,(76-size)/2)
+    ctx.scale(size/76,size/76)
     gear.forEach((name,i)=>{
       const tile=itemTile(name),isRelic=isGoldItem(name)
       ctx.drawImage(fx,...tiles.slot,76*i,0,76,76)
@@ -75,10 +95,11 @@ export async function createScene(canvas,interrupt,map=null){
         ctx.strokeRect(76*i+6,6,64,64)
         ctx.restore()
       }
-      ctx.save();ctx.translate(76*i+38,38);ctx.rotate(i?0:.56)
+      ctx.save();ctx.translate(76*i+38,38);ctx.rotate(i||tile==='doll'?0:.56)
       ctx.drawImage(fx,...tiles[tile],-26,-26,52,52)
       ctx.restore()
     })
+    ctx.restore()
   }
   function resize(){
     if(disposed)return
@@ -109,7 +130,14 @@ export async function createScene(canvas,interrupt,map=null){
     const p=toMap(x,y)
     let hit=-1,d0=Infinity
     for(const u of world.enemies)if(living(u)&&visible(world.player,u)){
-      const d=Math.hypot((u.x-p.x)*1.29,(u.y-31-p.y)*.87)
+      let d=Math.hypot((u.x-p.x)*1.29,(u.y-31-p.y)*.87)
+      const b=actors&&bodies.find(b=>b.u===u)
+      if(b){
+        // Cover the actual head and chest of tall, leaning creatures.
+        const f=clamp((p.y-b.y)/Math.min(-1,b.crownY-b.y),0,1)
+        const dx=p.x-b.x-f*(b.crownX-b.x),dy=p.y-b.y-f*(b.crownY-b.y)
+        d=Math.min(d,Math.hypot(dx,dy)*1.66/Math.max(.85,b.n))
+      }
       if(d<d0&&d<(touch?56:40)){d0=d;hit=u.id}
     }
     return hit
@@ -140,6 +168,10 @@ export async function createScene(canvas,interrupt,map=null){
         burst(e.x,e.y-28,t,isGoldItem(e.key)?18:9,isGoldItem(e.key)?relicGold:gold,true)
       }else if(e.kind==='heal'){
         u.healAt=t
+        if(from?.gear.doll&&!e.feast){
+          from.castAt=t
+          if(u!==from)mends.push({from,u,t})
+        }
         burst(e.x,e.y-35,t,14,e.feast?0xf53349:0x50f59c,true)
         u.healTint=e.feast?0xf13863:0x60ff83
         if(e.feast)burst(from.x,from.y-20,t,18,0xc32645,true)
@@ -158,8 +190,8 @@ export async function createScene(canvas,interrupt,map=null){
         }
       }
       else if(e.kind==='swing'&&!e.arm.ranged){
-        trails.push({x:u.x,y:u.y-29,t,angle:u.angle,r:e.arm.range,kind:e.arm.key,hero:u.hero})
-        if(u.kind===2)burst(u.x+Math.cos(u.angle)*24,u.y-37,t,18,ice,true,u.angle)
+        trails.push({x:u.x,y:u.y-29,t,angle:u.angle,r:e.arm.range,kind:itemTile(e.arm.key),hero:u.hero})
+        if(u.kind===2&&!u.gear.doll)burst(u.x+Math.cos(u.angle)*24,u.y-37,t,18,ice,true,u.angle)
       }else if(e.kind==='hit'){
         const magic=e.arm.magic,strong=u.dead||e.crit
         const a=Math.atan2(Math.sin(e.angle)*.67,Math.cos(e.angle)),color=magic?(e.arm.key==='hex'?0xd070ff:ice):u.hero?0xff8047:gold
@@ -195,8 +227,8 @@ export async function createScene(canvas,interrupt,map=null){
     const vanish=fadeOf(u,t)
     const x=u.px+(u.x-u.px)*f,y=u.py+(u.y-u.py)*f
     const dir=(Math.round(16*u.angle/full)+16)%16
-    let frame=frames[u.kind][pose(u,u.dead?t+fall:t)*16+dir]
-    const n=u.type.size*(u.hero?1.07:1.08),elapsed=t-u.hitAt
+    const frame=actors?[0,0,256,256,-128,-154]:frames[u.kind][pose(u,u.dead?t+fall:t)*16+dir]
+    const n=u.type.size*(actors?1.27:u.hero?1.07:1.08),elapsed=t-u.hitAt
     const age=elapsed+fall,hit=clamp(age/5,0,1)
     const recoil=(u.hitCrit?14:9)*Math.sin(Math.PI*Math.sqrt(hit))*(1-hit*.45)
     const swing=u.attack&&!u.dead?(t-u.attack.at)/u.attack.arm.wind:2
@@ -214,7 +246,10 @@ export async function createScene(canvas,interrupt,map=null){
     const a=(u.dead?.57:.83)*vis
     sprite('shadow',x,y+2,(u.dead?93:77)*u.type.size/.82,34*u.type.size/.82,0x090507,a)
     if(u.dead)return
-    gpu.draw(sheet(u.kind),left+12,y-8,width,height*.48,frame,0,.35*vis,0,0,0,24)
+    if(actors){
+      gpu.draw(SHADOW,left+32*b.n,b.top+(154-104/1.5)*b.n,width,height/1.5,frame,0,.45*vis)
+      sprite('shadow',x,y,44*b.n,18*b.n,0x090508,.85*vis)
+    }else gpu.draw(sheet(u.kind),left+12,y-8,width,height*.48,frame,0,.35*vis,0,0,0,24)
     if(u.step>.05){
       const f=(u.walk/43)%1
       sprite('dust',x-14*f*Math.cos(u.angle),y-8*f*Math.sin(u.angle),26+f*42,16+13*f,0xb79d7e,(u.sprinting?.58:.32)*(1-f)*vis)
@@ -276,17 +311,23 @@ export async function createScene(canvas,interrupt,map=null){
     const {u,x,y,left,top,frame,width,height,vanish}=b
     const ghost=u.hero&&u!==w.player,stasis=!!u.frozen,vis=(1-vanish)**1.35
     if(vis<=.01)return
-    let dye=stasis?(u.rescued?0xfff1a8:0x80e5ed):ghost?0xa5f7ff:u.dead?0xaea195:white
-    let flash=Math.max(0,1-(t-u.hitAt)/3.4)**2*.86
+    let dye=stasis?(u.rescued?0xfff1a8:0x80e5ed):ghost?(actors?0xd8f8ff:0xa5f7ff):u.dead?0xaea195:white
+    let flash=Math.max(0,1-(t-u.hitAt)/3.4)**2*(actors?.39:.86)
     if(u.id===focus&&!u.dead)flash=Math.max(.12,flash)
-    if(!stasis)equipped(b,0)
-    gpu.draw(sheet(u.kind),left,top,width,height,frame,dye,(u.dead?.90:ghost?.88:1)*vis,0,0,stasis?Math.min(1,.46+vanish*.54):flash)
+    if(!actors&&!stasis)equipped(b,0)
+    gpu.draw(sheet(u.kind),left,top,width,height,frame,dye,(u.dead?.90:ghost?(actors?.97:.88):1)*vis,0,0,stasis?Math.min(1,.46+vanish*.54):flash)
     if(u.dead)return
-    if(!stasis)equipped(b,1)
+    if(!actors&&!stasis)equipped(b,1)
+    if(b.spark){
+      const {x,y,tint,pulse}=b.spark
+      const effigy=!!u.gear.doll
+      glow(x,y,effigy?22+36*pulse:34+31*pulse,tint,((effigy?.13:.46)+.35*pulse)*vis)
+      sprite('star',x,y,8+8*pulse,12+12*pulse,tint,(effigy?pulse:.86)*vis,1,t*.079)
+    }
     if(t-u.healAt<12)glow(x,y-30,131,u.healTint,(12-t+u.healAt)*.066*vis)
     if(u.primed)glow(x,y-37,115,0xf62144,.59*vis)
     if(u.slowUntil>t)sprite('crest',x,y,81,46,0xcd72fc,.88*vis,1,t*.014)
-    if(u.kind===2||u.kind===15){
+    if(!actors&&u.arm.magic&&(u.kind===2||u.kind===15)){
       const p=u.angle,dx=Math.cos(p),dy=Math.sin(p)
       const bright=(u.attack?1:.56)*vis
       const orbCol=u.kind===15?0xc855ff:0x39fafa
@@ -322,7 +363,7 @@ export async function createScene(canvas,interrupt,map=null){
     }
   }
   function overhead(b,t,w,dense){
-    const {u,x,y,vanish}=b,ghost=u.hero&&u!==w.player,head=y-(u.hero?94:84)*u.type.size
+    const {u,x,y,vanish}=b,ghost=u.hero&&u!==w.player,head=b.headY??y-(u.hero?94:84)*u.type.size
     if(vanish>.15)return
     const item=!u.hero&&upgrade(u,w.player)
     const itemIcon=item?itemTile(item):null
@@ -384,6 +425,19 @@ export async function createScene(canvas,interrupt,map=null){
     }
   }
   function resolveEffects(w,t){
+    const density=clamp(1.15-.033*impacts.length,.44,1)
+    mends=mends.filter(e=>t-e.t<13)
+    for(const e of mends){
+      const age=(t-e.t)/13,source=bodies.find(b=>b.u===e.from),dest=bodies.find(b=>b.u===e.u)
+      if(!source||!dest)continue
+      const sx=source.spark?.x??source.x,sy=source.spark?.y??source.y-44
+      for(let j=0;j<10;j++){
+        const f=Math.min(1,Math.max(0,age*1.55-j*.052))
+        const x=sx+(dest.x-sx)*f,y=sy+(dest.y-38-sy)*f-26*Math.sin(f*PI)
+        glow(x,y,32-j*1.8,0x40ffb3,(1-age)*.59)
+        sprite('dot',x,y,5-j*.38,4-j*.3,0xc4ffb3,1-age,1)
+      }
+    }
     for(const s of w.shots){
       const v=w.actors[s.v]
       if(!v.hero&&!visible(w.player,v))continue
@@ -408,22 +462,22 @@ export async function createScene(canvas,interrupt,map=null){
     for(const p of trails){
       const f=(t-p.t)/5,a=Math.atan2(Math.sin(p.angle)*.67,Math.cos(p.angle))
       const x=p.x+Math.cos(p.angle)*11,y=p.y+Math.sin(p.angle)*7
-      if(['sword','runeblade','rapier','spear'].includes(p.kind))sprite('thrust',x+p.r*.54*Math.cos(p.angle),y+p.r*.36*Math.sin(p.angle),p.r*1.4,48,p.kind==='runeblade'?0xffe680:p.kind==='rapier'?0xffecdb:0xffad73,.92*(1-f),1,a)
-      else sprite('slash',x,y,p.r*2.2,p.r*1.52,p.hero?0xffdf9f:0xfa8e66,(1-f)*.91,1,a+(f-.4)*1.45)
+      if(['sword','runeblade','rapier','spear'].includes(p.kind))sprite('thrust',x+p.r*.54*Math.cos(p.angle),y+p.r*.36*Math.sin(p.angle),p.r*1.4,48,p.kind==='runeblade'?0xffe680:p.kind==='rapier'?0xffecdb:0xffad73,.8*(1-f)*density,1,a)
+      else sprite('slash',x,y,p.r*2.2,p.r*1.52,p.hero?0xffdf9f:0xfa8e66,(1-f)*.72*density,1,a+(f-.4)*1.45)
     }
     impacts=impacts.filter(p=>t-p.t<5)
     for(const p of impacts){
-      const f=(t-p.t)/5,r=p.force*(40+64*Math.sqrt(f)),a=(1-f)**2
-      glow(p.x,p.y,97*p.force,p.color,.76*a)
+      const f=(t-p.t)/5,r=p.force*(29+51*Math.sqrt(f)),a=(1-f)**2*density*.78
+      glow(p.x,p.y,82*p.force,p.color,.47*a)
       sprite('impact',p.x,p.y,r,r*.78,p.color,a,1,p.a)
-      sprite('star',p.x,p.y,r*.88,r*.43,white,a,1,p.a+.4)
+      sprite('star',p.x,p.y,r*.75,r*.37,white,.66*a,1,p.a+.4)
     }
     parts=parts.filter(p=>t-p.t<p.duration)
     for(const p of parts){
-      const f=(t-p.t)/p.duration,k=1-f,r=p.r*(1-.65*f)
+      const f=(t-p.t)/p.duration,k=(1-f)*density,r=p.r*(1-.65*f)
       const x=p.x+p.dx*f,y=p.y+p.dy*f+(p.magic?0:34*f*f)
       sprite('dot',x,y,r*(p.magic?3:1.38),r*.77,p.c,k,Number(p.magic),p.a)
-      if(p.magic&&p.r>4)glow(x,y,21,p.c,.53*k)
+      if(p.magic&&p.r>4)glow(x,y,18,p.c,.37*k)
     }
     damages=damages.filter(p=>t-p.t<21)
     for(const p of damages){
@@ -479,22 +533,27 @@ export async function createScene(canvas,interrupt,map=null){
     }
   }
   function paint(w,fraction,dt,fall=0){
-    if(disposed)return
+    if(disposed||gl?.isContextLost())return
+    lastWorld=w
     const t=w.tick+fraction
     camera(w.player,false,dt,fraction)
-    gpu.start(cam)
+    const volumes=actors?architecture(cam):[]
+    const light=lighting(w,cam,t)
+    bodies.length=0
+    for(const u of w.actors)if(u&&!u.consumed&&(u.hero||visible(w.player,u))){
+      if(u.hero&&u.frozen&&fadeOf(u,t)>=1)continue
+      if(u.x<cam.x-180||u.x>cam.x+cam.w+180||u.y<cam.y-160||u.y>cam.y+cam.h+220)continue
+      bodies.push(bodyInfo(u,t,fall))
+    }
+    bodies.sort((a,b)=>(+!!b.u.dead)-(+!!a.u.dead)||a.y-b.y)
+    actors?.render(volumes.length?bodies.concat(volumes):bodies,w,t,dt,fall,light,canvas.width/cam.w)
+    gpu.start(cam,light,t)
     const terrain=landscape(gpu,cam,t,w.player,sprite)
     if(marker){
       const f=(t-marker.t)/18
       if(f<1)sprite('crest',marker.x,marker.y,62-f*31,36-f*19,gold,1-f,1)
       else marker=null
     }
-    bodies.length=0
-    for(const u of w.actors)if(u&&!u.consumed&&(u.hero||visible(w.player,u))){
-      if(u.hero&&u.frozen&&fadeOf(u,t)>=1)continue
-      bodies.push(bodyInfo(u,t,fall))
-    }
-    bodies.sort((a,b)=>(+!!b.u.dead)-(+!!a.u.dead)||a.y-b.y)
     for(const b of bodies)under(b,t,w)
     const chests=(w.chests||[]).slice().sort((a,b)=>a.y-b.y)
     let count=0,j=0,ci=0
@@ -517,7 +576,7 @@ export async function createScene(canvas,interrupt,map=null){
   }
   function reset(w){
     if(disposed)return
-    parts=[];damages=[];trails=[];impacts=[];rescues=[];kickX=kickY=0;marker=null;focus=-1
+    parts=[];damages=[];trails=[];impacts=[];rescues=[];mends=[];kickX=kickY=0;marker=null;focus=-1
     listenUntil=listenAt=0;lastGear=''
     gpu.configure(WIDTH/1536,currentBiome==='crypt')
     resize();camera(w.player,true,0)
@@ -531,6 +590,10 @@ export async function createScene(canvas,interrupt,map=null){
   function dispose(){
     if(disposed)return
     disposed=true
+    canvas.removeEventListener('webglcontextlost',lost)
+    canvas.removeEventListener('webglcontextrestored',restore)
+    actors?.dispose()
+    lastWorld=null;mends=[]
     gpu.dispose()
     parts=[];bodies=[];damages=[];trails=[];impacts=[];rescues=[]
     sheets.length=0
@@ -540,7 +603,7 @@ export async function createScene(canvas,interrupt,map=null){
   return {cam,loadout,reset,resize,paint,consume,toMap,pick,listen,dispose,isListening:()=>performance.now()<listenUntil,hover:id=>focus=id,mark:(p,t)=>marker={...p,t},
     magnify:(delta,mode=0)=>{
       const px=delta*(mode===1?32:mode===2?130:1)
-      if(Number.isFinite(px))zoomGoal=clamp(zoomGoal*Math.exp(-clamp(px,-250,250)*.00115),.77,1.82)
+      if(Number.isFinite(px))zoomGoal=clamp(zoomGoal*Math.exp(-clamp(px,-250,250)*.00115),.77,actors?2.5:1.82)
     },
     resolution:q=>{quality=q;resize()},get name(){return gpu.name},get scale(){return quality}}
 }

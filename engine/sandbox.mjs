@@ -5,6 +5,7 @@ import {BASE_CLASSES,SUBCLASSES,WEAPON_CATS,ARMOR_SLOTS,ARMOR_WEIGHTS,PROMOTE_LE
   SANDBOX_WEAPONS,CLASS_WEAPON_CATS,sandboxWeaponKey,sandboxHeroProfile,preferredWeightsFor,heroShopTier,
   makeWeaponItem,makeArmorItem,computeArmorStats,generateHeroNamePair} from './sandbox-data.mjs'
 import {buildSandboxMap} from './sandbox-map.mjs'
+import {outfit} from './gear.mjs'
 import {HP_STEP,skillBranchesFor} from './heroes.mjs'
 
 function nextSeed(s){return (Math.imul((s>>>0)||1,1664525)+1013904223)>>>0}
@@ -358,14 +359,12 @@ export function createSandboxStory(sb,level=sb.currentLevel,freshMap=false){
     const angle=(i/Math.max(1,squad.length))*Math.PI*2
     const rad=squad.length>1?45+Math.floor(i/6)*38:0
     const ox=Math.round(Math.cos(angle)*rad),oy=Math.round(Math.sin(angle)*rad*.68)
-    const gear={
-      melee:wDef?.mode==='melee'?wKey:'stick',
-      ranged:wDef?.ranged?wKey:null,
+    // The equipped focus is used by mend(). Only the other hand can attack.
+    const gear=outfit(wKey,{
       shield:wDef?.shield?(wDef.tier>=7?'tower':wDef.tier>=5?'kite':wDef.tier>=3?'medium':'small'):null,
       helmet:h.armor?.helmet?'helmet':null,
-      leather:Boolean(h.armor?.chest&&h.armor.chest.weight!=='cloth'),
-      doll:wDef?.mode==='heal'?wKey:null
-    }
+      leather:Boolean(h.armor?.chest&&h.armor.chest.weight!=='cloth')
+    })
     return {
       uid:h.uid,
       kind:heroUnitKind(h),
@@ -415,6 +414,42 @@ export function createSandboxStory(sb,level=sb.currentLevel,freshMap=false){
   return story
 }
 
+function sameTraining(hero,desc,carry){
+  const current=hero.skills||{},prior=carry?.skills||{}
+  return hero.subclass===desc.subclass&&sandboxHeroProfile(hero)===desc.profile&&
+    Object.keys(current).length===Object.keys(prior).length&&
+    Object.keys(current).every(k=>current[k]===prior[k])
+}
+
+// Do not replace the loadout under a recording when the party changes in town.
+export function changedSquad(sb,story){
+  const party=sb.roster.filter(h=>h.deployed)
+  if(!party.length)party.push(sb.roster[0])
+  if(!story?.roster||!story.carryOver)return true
+  return party.length!==story.roster.length||party.some((h,i)=>{
+    const r=story.roster[i],base=story.carryOver[i]
+    return !base||h.uid!==r.uid||h.weapon?.key!==r.key||!sameTraining(h,r,base)||
+      h.level!==base.level||h.xp!==base.xp||
+      ARMOR_SLOTS.some(slot=>h.armor?.[slot]?.id!==r.armorPieces?.[slot]?.id)
+  })
+}
+
+// 1314 and earlier copied healers into two slots, including saved battle snapshots.
+export function migrateHealingFocus(story){
+  if(!story?.roster)return false
+  let changed=false
+  for(const [id,r] of story.roster.entries()){
+    if(SANDBOX_WEAPONS[r.key]?.mode!=='heal')continue
+    for(const g of [r.gear,story.carryOver?.[id]?.gear,story.status?.[id]?.gear]){
+      if(!g||g.doll===r.key&&g.ranged==null&&g.melee==='stick')continue
+      Object.assign(g,{doll:r.key,ranged:null,melee:'stick'})
+      changed=true
+    }
+  }
+  if(changed&&story.ticks>0)story.legacyDollTicks=story.ticks
+  return changed
+}
+
 // Apply battle results back to Sandbox progression when a Sandbox battle is WON!
 // Only loot physically picked up by heroes on the map (`status[i].bag`) enters the Stash!
 export function applySandboxVictory(sb,wonStory){
@@ -435,7 +470,9 @@ export function applySandboxVictory(sb,wonStory){
     if(st.level>hero.level)leveledUp.push({uid:hero.uid,names:hero.names,level:st.level})
     hero.level=Math.max(hero.level,st.level||hero.level)
     hero.xp=st.xp??hero.xp
-    hero.skills={...hero.skills,...(st.skills||{})}
+    // An old recording may belong to another weapon profile. Keep town
+    // choices and leave newly earned points free when the player retrained.
+    if(sameTraining(hero,desc,wonStory.carryOver?.[i]))hero.skills={...hero.skills,...(st.skills||{})}
     if(Array.isArray(st.bag)){
       for(const item of st.bag){
         sb.stash.push(item)
