@@ -2,18 +2,18 @@
 // merchant shop, stash/inventory, cross-class equipment, Level-10 subclass
 // promotion, endless difficulty levels, rerolling, and post-battle extraction.
 import {BASE_CLASSES,SUBCLASSES,WEAPON_CATS,ARMOR_SLOTS,ARMOR_WEIGHTS,PROMOTE_LEVEL,
-  SANDBOX_WEAPONS,sandboxWeaponKey,makeWeaponItem,makeArmorItem,computeArmorStats,generateHeroNamePair} from './sandbox-data.mjs'
+  SANDBOX_WEAPONS,sandboxWeaponKey,sandboxHeroProfile,makeWeaponItem,makeArmorItem,computeArmorStats,generateHeroNamePair} from './sandbox-data.mjs'
 import {buildSandboxMap} from './sandbox-map.mjs'
 import {HP_STEP} from './heroes.mjs'
 
 function nextSeed(s){return (Math.imul((s>>>0)||1,1664525)+1013904223)>>>0}
 
-export function createSandboxHero(baseClass,level=1,seed=Math.floor(Math.random()*4294967296),tier=1){
+export function createSandboxHero(baseClass,level=1,seed=Math.floor(Math.random()*4294967296),tier=1,weaponCat=null){
   const spec=BASE_CLASSES[baseClass]||BASE_CLASSES.soldier
   const names=generateHeroNamePair(seed)
   const pList=spec.portraits
   const portrait=pList[(seed>>>4)%pList.length]
-  const weapon=makeWeaponItem(spec.startCat,Math.max(1,Math.min(9,tier)))
+  const weapon=makeWeaponItem(weaponCat||spec.startCat,Math.max(1,Math.min(9,tier)))
   const chest=makeArmorItem('chest',spec.preferredWeight,Math.max(1,Math.min(9,tier)))
   const hero={
     uid:`h_${seed}_${Math.floor(Math.random()*1e5)}`,
@@ -33,6 +33,7 @@ export function createSandboxHero(baseClass,level=1,seed=Math.floor(Math.random(
 
 export function heroUnitKind(hero){
   if(hero.subclass&&SUBCLASSES[hero.subclass])return SUBCLASSES[hero.subclass].unitKind
+  if(hero.weapon?.cat==='healer')return 7
   return BASE_CLASSES[hero.baseClass]?.unitKind??0
 }
 export function heroPortraitIndex(hero){
@@ -44,12 +45,19 @@ export function rollTavern(sb){
   const list=[]
   let s=nextSeed(sb.seed^(sb.highestCleared*7919+sb.roster.length*131))
   const classes=['soldier','ranger','neophyte']
+  const classCats={
+    soldier:['swordShield','twoHand','spear'],
+    ranger:['bow','crossbow','thrown'],
+    neophyte:['battleMage','healer','buffer']
+  }
   for(let i=0;i<6;i++){
     s=nextSeed(s+i*97)
     const cls=classes[i%3]
+    const cats=classCats[cls]
+    const wCat=cats[(s>>>5)%cats.length]
     const hLvl=Math.max(1,Math.min(Math.max(1,sb.highestCleared),1+Math.floor(s%Math.max(1,Math.ceil((sb.highestCleared+1)/2)))))
     const tier=Math.max(1,Math.min(9,Math.ceil(hLvl/2)))
-    const candidate=createSandboxHero(cls,hLvl,s,tier)
+    const candidate=createSandboxHero(cls,hLvl,s,tier,wCat)
     const cost=Math.round(65+hLvl*32+(tier-1)*24)
     list.push({id:`tav_${i}_${s}`,hero:candidate,cost})
   }
@@ -230,7 +238,7 @@ export function createSandboxStory(sb,level=sb.currentLevel,freshMap=false){
       x:1220+ox,y:3210+oy,
       name:h.names.ru,
       names:h.names,
-      profile:h.baseClass,
+      profile:sandboxHeroProfile(h),
       baseClass:h.baseClass,
       subclass:h.subclass,
       portrait:heroPortraitIndex(h),

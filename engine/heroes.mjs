@@ -158,9 +158,13 @@ export const SANDBOX_PATHS={
   ['reach','Дальнобойность',n=>'Дальность выстрела +'+pct(.08*curve(n))+' от базы'],
   ['stride','Лёгкий шаг',n=>'Скорость движения +'+pct(.07*curve(n))]],
  neophyte:[
-  ['sorcery','Тайная мощь',n=>'Урон заклинаний +'+pct(.12*curve(n))],
-  ['remedy','Целительство',n=>'Сила лечения +'+pct(.22*curve(n))],
-  ['ward','Защита духа',n=>'Поглощение '+pct(wardBonus(n))+' магического урона']]
+  ['sorcery','Разрушение',n=>'Урон заклинаний +'+pct(.12*curve(n))],
+  ['shock','Оглушение',n=>'Доп. шанс +'+pct(shockChance(n))+' · длительность +'+pct(.15*curve(n))],
+  ['ward','Защита от магии',n=>'Поглощение '+pct(wardBonus(n))+' магического урона']],
+ buffer:[
+  ['prayer','Молитва древу',n=>'Защита союзников рядом +'+prayerBonus(n)],
+  ['lead','Боевой клич',n=>'Частота атак союзников рядом +'+pct(leadBonus(n))],
+  ['ward','Защита от магии',n=>'Поглощение '+pct(wardBonus(n))+' магического урона']]
 }
 export function skillBranchesFor(u){
   const base=(paths[u.profile]||SANDBOX_PATHS[u.profile]||paths.warrior).slice()

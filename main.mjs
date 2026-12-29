@@ -1,6 +1,7 @@
 import {skillBranchesFor,HP_STEP,UNLOCKS,xpNeeded,namesFor,partyOrder,isUnlocked,unlockedList,chapterRules,normalizeStory} from './engine/heroes.mjs'
 import {CHAPTERS,chapterById,emptyCampaign,isChapterOpen,parentSnapshot,hasUpdatedParent,createChapterStory,recordChapterOutcome,migrateToCampaign,unloadStoryMap} from './engine/campaign.mjs'
 import {SANDBOX_WEAPONS} from './engine/sandbox-data.mjs'
+import {buildSandboxMap} from './engine/sandbox-map.mjs'
 import {emptySandbox,createSandboxStory,applySandboxVictory} from './engine/sandbox.mjs'
 import {createSandboxUI,heroClassLabel} from './engine/sandbox-ui.mjs'
 import {LANGUAGES,getLang,setLang,t,tSb,tWeapon,tRole,tHeroClass,tHeroBio,tSkill,tChapterTitle,tChapterDesc,tChapterReward} from './engine/i18n.mjs'
@@ -20,8 +21,8 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.9'
-const sandboxKey='sandbox_0.1.3.9'
+const version='0.1.3.10'
+const sandboxKey='sandbox_0.1.3.10'
 const UI_ZOOM_KEY='timeUndoStory.uiZoom'
 let uiZoom=1
 try{const z=Number(localStorage.getItem(UI_ZOOM_KEY));if([.85,1,1.15,1.3].includes(z))uiZoom=z}catch{}
@@ -60,7 +61,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=['0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -95,15 +96,24 @@ async function loadCampaign(){
 }
 async function loadSandbox(){
   if(!saveDB)return emptySandbox()
-  const keys=[sandboxKey,'sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
+  const keys=[sandboxKey,'sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
   return new Promise(resolve=>{
     function read(idx){
       try{
         const req=saveDB.transaction('battles').objectStore('battles').get(keys[idx])
         req.onsuccess=()=>{
-          if(req.result?.roster?.length){
-            if(idx>0)persistSandbox(req.result)
-            return resolve(req.result)
+          const sb=req.result
+          if(sb?.roster?.length){
+            let upgraded=idx>0
+            for(const lv of Object.values(sb.levels||{})){
+              if(!lv?.map||lv.map.spawnVersion!==3){
+                lv.map=buildSandboxMap(lv.level||1,lv.seed||Math.floor(Math.random()*4294967296))
+                lv.story=null
+                upgraded=true
+              }
+            }
+            if(upgraded)persistSandbox(sb)
+            return resolve(sb)
           }
           if(idx+1<keys.length)return read(idx+1)
           const fresh=emptySandbox();persistSandbox(fresh);resolve(fresh)
@@ -251,7 +261,7 @@ function applyStaticTranslations(){
   text('#toCampaign',story?.mode==='sandbox'?tSb('backToHub'):t('chaptersBtn'))
   text('#campBack',t('backToMenu'))
   text('#campReset',t('newStory'))
-  text('#reset',t('restartChapter'))
+  text('#reset',story?.mode==='sandbox'?tSb('retryLevel'):t('restartChapter'))
   $('#campaign').setAttribute('aria-label',t('campaignTitle'))
   $('#menu').setAttribute('aria-label',t('chooseHero'))
   $('#map').setAttribute('aria-label',t('mapLabel'))
@@ -473,7 +483,7 @@ function menu(){
   const maxInChapter=isSb?rosterList.length:ch.heroes.length
   const nextId=!isSb&&ch.next.length===1?ch.next[0]:null
   const hasFork=!isSb&&ch.next.length>1
-  const endHeading=story.won?(isSb||ch.next.length?t('victory'):t('campaignVictory')):(isSb?tSb('squadFell'):t('villageFell'))
+  const endHeading=story.won?(isSb?tSb('levelCleared',{n:story.sandboxLevel}):ch.next.length?t('victory'):t('campaignVictory')):(isSb?tSb('squadFell'):t('villageFell'))
   const chTag=isSb?tSb('levelTag',{n:story.sandboxLevel}):(t('chapterLabel',{n:ch.code})+' · '+tChapterTitle(ch.id))
   const title=ended?endHeading:(story.layer?chTag+' · '+t('layer',{n:story.layer+1}):chTag)
   text('#subtitle',title)
@@ -947,7 +957,7 @@ function frame(now){
       }
     }else{
       if(elapsed>=460&&$('#flash').hidden){
-        text('#flash',story.won?t('victory'):t('death'))
+        text('#flash',story.won?(story.mode==='sandbox'?tSb('levelCleared',{n:story.sandboxLevel}):t('victory')):t('death'))
         show('#flash',true)
         audio.rewind()
       }
@@ -1081,10 +1091,13 @@ $('#settingsClose').onclick=closeSettings
 $('#branchCutBtn').onclick=()=>commitBranch(false)
 $('#branchKeepBtn').onclick=()=>commitBranch(true)
 
-$('#reset').onclick=()=>popup(t('confirmResetChapter'),()=>{
-  if(story?.mode==='sandbox')openSandboxLevel(story.sandboxLevel,true)
-  else openChapter(story.chapter||'ch1',true)
-},t('confirmResetChapterYes'),t('cancel'))
+$('#reset').onclick=()=>{
+  const isSb=story?.mode==='sandbox'
+  popup(isSb?tSb('confirmResetLevel'):t('confirmResetChapter'),()=>{
+    if(isSb)openSandboxLevel(story.sandboxLevel,true)
+    else openChapter(story.chapter||'ch1',true)
+  },isSb?tSb('confirmResetLevelYes'):t('confirmResetChapterYes'),t('cancel'))
+}
 $('#back').onclick=()=>resumeMode==='play'?switchHeroCommit():unpause()
 $('#confirm').onclick=()=>accept()
 $('#fight').onclick=fight

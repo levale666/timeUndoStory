@@ -122,7 +122,7 @@ function buildLabyrinthLayout(W,H,seed,random){
 }
 
 // Build a procedural open-world or crypt layout scaled to W x H with randomized orientation.
-function buildProceduralLayout(W,H,theme,seed,random){
+function buildProceduralLayout(W,H,theme,seed,random,level=1){
   if(theme==='labyrinth')return buildLabyrinthLayout(W,H,seed,random)
   const isCrypt=theme==='crypt'
   const orient=Math.floor(random()*4) // 4 distinct spawn/camp corners!
@@ -144,16 +144,33 @@ function buildProceduralLayout(W,H,theme,seed,random){
     [isCrypt?115:82,[heroSpawn,flankB,camp]],
     [68,[flankA,mid1,flankB]]
   ]
-  // Build well-separated group anchor points across the map so enemies never clump into 6-mob deathballs!
-  const rawSpots=[flankA,flankB,mid2,camp,mid1,
-    [clamp(Math.round((flankA[0]+camp[0])/2),padX,W-padX),clamp(Math.round((flankA[1]+camp[1])/2),padY,H-padY)],
-    [clamp(Math.round((flankB[0]+camp[0])/2),padX,W-padX),clamp(Math.round((flankB[1]+camp[1])/2),padY,H-padY)]]
-  const chambers=[]
-  for(const pt of rawSpots){
-    if(dist({x:pt[0],y:pt[1]},{x:heroSpawn[0],y:heroSpawn[1]})<460)continue
-    if(chambers.some(c=>dist({x:c[0],y:c[1]},{x:pt[0],y:pt[1]})<430))continue
-    chambers.push(pt)
+  // Build well-separated group anchor points across the ENTIRE map, strictly outside
+  // the hero spawn safe perimeter (minSpawnDist >= 920px) so enemies never spawn or
+  // patrol onto the spawn point and never clump into 6-8 mob deathballs!
+  const minSpawnDist=Math.min(1020,Math.max(920,Math.round(Math.hypot(W,H)*.28)))
+  const minPostSep=level<=2?560:620
+  const gridCandidates=[]
+  const cols=Math.max(4,Math.round(W/520)),rows=Math.max(3,Math.round(H/460))
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+    const gx=clamp(Math.round(280+(c+.5)*(W-560)/cols+(random()-.5)*140),260,W-260)
+    const gy=clamp(Math.round(250+(r+.5)*(H-500)/rows+(random()-.5)*120),240,H-240)
+    gridCandidates.push([gx,gy])
   }
+  for(let i=gridCandidates.length-1;i>0;i--){
+    const j=Math.floor(random()*(i+1))
+    ;[gridCandidates[i],gridCandidates[j]]=[gridCandidates[j],gridCandidates[i]]
+  }
+  const rawSpots=[camp,mid2,flankA,flankB,...gridCandidates]
+  const chambers=[]
+  const tryCollect=(sep)=>{
+    for(const pt of rawSpots){
+      if(dist({x:pt[0],y:pt[1]},{x:heroSpawn[0],y:heroSpawn[1]})<minSpawnDist)continue
+      if(chambers.some(c=>dist({x:c[0],y:c[1]},{x:pt[0],y:pt[1]})<sep))continue
+      chambers.push(pt)
+    }
+  }
+  tryCollect(minPostSep)
+  if(chambers.length<5)tryCollect(460)
   if(!chambers.length)chambers.push(camp)
   const clearZones=[[heroSpawn[0],heroSpawn[1],310],[camp[0],camp[1],380],...chambers.map(([x,y])=>[x,y,250])]
   const props=[]
@@ -303,9 +320,16 @@ export function buildSandboxMap(level=1,seed=Math.floor(Math.random()*4294967296
     theme=tr<.24?'crypt':tr<.36&&level>=2?'labyrinth':tr<.62?'forest':tr<.82?'highlands':'moor'
   }
 
-  const {layout,chambers,deadEnds}=buildProceduralLayout(W,H,theme,seed,random)
+  const {layout,chambers,deadEnds}=buildProceduralLayout(W,H,theme,seed,random,level)
   const cover=[]
   useMap({layout,cover})
+
+  // Strict safe perimeter around heroSpawn so NO enemy spawns or patrols into spawn!
+  const hs={x:layout.heroSpawn[0],y:layout.heroSpawn[1]}
+  const minSpawnDist=theme==='labyrinth'
+    ?Math.min(860,Math.round(Math.hypot(W,H)*.25))
+    :Math.min(1020,Math.max(920,Math.round(Math.hypot(W,H)*.28)))
+  const minPatrolDist=minSpawnDist-120
 
   // Decide enemy pool by theme & level (full enemy stats — no nerf!)
   const poolFor=(isBoss)=>{
@@ -317,15 +341,33 @@ export function buildSandboxMap(level=1,seed=Math.floor(Math.random()*4294967296
   }
   const roleNames={3:'wander',4:'officer',5:'archer',6:'captain',12:'skeleton',13:'wolf',14:'troll',15:'cultist',16:'bandit',17:'orc',18:'dknight',19:'spider'}
 
+  const pushAwayFromSpawn=(p,minD)=>{
+    const d=dist(p,hs)
+    if(d>=minD)return p
+    const ang=d>1?Math.atan2(p.y-hs.y,p.x-hs.x):Math.atan2(layout.camp[1]-hs.y,layout.camp[0]-hs.x)
+    return ground(hs.x+Math.cos(ang)*(minD+35),hs.y+Math.sin(ang)*(minD+35))
+  }
+
   const jobs=[],chests=[]
   const addJob=(kind,pt,eLevel,group,isBoss=false,extra={})=>{
     const role=isBoss?'boss':(roleNames[kind]||'fighter')
     const tier=clamp(lootTier+(isBoss?1:0),1,9)
     const {weaponKey,gear,armorPieces,humanoid}=buildEnemyLoadout(kind,role,tier,isBoss,level,random)
-    const basePt=ground(pt[0]+(random()*2-1)*55,pt[1]+(random()*2-1)*45)
+    const jx=(random()*2-1)*50,jy=(random()*2-1)*40
+    let basePt=ground(pt[0]+jx,pt[1]+jy)
+    if(dist(basePt,hs)<minSpawnDist-40)basePt=pushAwayFromSpawn(basePt,minSpawnDist)
     const points=[basePt]
     if(!isBoss&&random()<.55){
-      points.push(ground(basePt.x+(random()*2-1)*190,basePt.y+(random()*2-1)*135))
+      const span=theme==='labyrinth'?115:185
+      let ox=(random()*2-1)*span,oy=(random()*2-1)*(span*.72)
+      let wp2=ground(basePt.x+ox,basePt.y+oy)
+      if(dist(wp2,hs)<minPatrolDist){
+        // Reflect patrol vector away from heroSpawn so patrols never drift onto spawn!
+        wp2=ground(basePt.x-ox,basePt.y-oy)
+      }
+      if(dist(wp2,hs)>=minPatrolDist&&dist(wp2,basePt)>=60){
+        points.push(wp2)
+      }
     }
     jobs.push({
       key:weaponKey,role,kind,gear,armorPieces,humanoid,
@@ -342,13 +384,13 @@ export function buildSandboxMap(level=1,seed=Math.floor(Math.random()*4294967296
   let baseCount=Math.min(30,Math.round(3.5+level*1.8))
   let bossCount=level>=3?1:0
   let levelShift=0
-  if(archetype==='swarm'){baseCount=Math.min(36,Math.round(baseCount*1.6));bossCount=0;levelShift=-1}
+  if(archetype==='swarm'){baseCount=level<=1?7:Math.min(36,Math.round(baseCount*1.6));bossCount=0;levelShift=-1}
   else if(archetype==='boss'){baseCount=Math.max(2,Math.round(baseCount*.4));bossCount=Math.min(4,1+Math.floor(level/3));levelShift=0}
   else if(archetype==='xp'){baseCount=Math.min(32,Math.round(baseCount*1.25));bossCount=level>=4?1:0}
   else if(archetype==='hardcore'){baseCount=Math.min(36,Math.round(baseCount*1.35));bossCount=Math.min(4,1+Math.floor(level/2));levelShift=1}
 
   const spawnPoints=chambers.length?chambers:[layout.camp]
-  const usableChambers=spawnPoints.filter(p=>dist({x:p[0],y:p[1]},{x:layout.heroSpawn[0],y:layout.heroSpawn[1]})>460)
+  const usableChambers=spawnPoints.filter(p=>dist({x:p[0],y:p[1]},hs)>=minSpawnDist)
   const spots=usableChambers.length?usableChambers:[layout.camp]
 
   // Place regular squads evenly across separated spots (never dumping 6 mobs onto one spot!)
@@ -361,9 +403,10 @@ export function buildSandboxMap(level=1,seed=Math.floor(Math.random()*4294967296
   }
   // Place bosses in camp / deep dead-end chambers!
   const bossPool=poolFor(true)
-  const bossSpots=[layout.camp,...deadEnds,...spots]
+  const bossSpots=[layout.camp,...deadEnds,...spots].filter(p=>dist({x:p[0],y:p[1]},hs)>=minSpawnDist)
+  const validBossSpots=bossSpots.length?bossSpots:[layout.camp]
   for(let b=0;b<bossCount;b++){
-    const spot=bossSpots[b%bossSpots.length]
+    const spot=validBossSpots[b%validBossSpots.length]
     const kind=bossPool[Math.floor(random()*bossPool.length)]
     const bLvl=Math.max(2,level+2+(archetype==='hardcore'?1:0))
     addJob(kind,spot,bLvl,90+b,true)
@@ -386,7 +429,7 @@ export function buildSandboxMap(level=1,seed=Math.floor(Math.random()*4294967296
 
   return {
     seed,chapter:'sandbox',sandboxLevel:level,
-    layoutVersion:2,layout,cover,jobs,chests,
+    layoutVersion:2,spawnVersion:3,layout,cover,jobs,chests,
     meta:{
       level,archetype,theme,
       width:W,height:H,

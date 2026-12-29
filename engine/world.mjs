@@ -244,7 +244,8 @@ function passiveTarget(w,u){
   let target=null,best=Infinity
   for(const e of w.enemies)if(living(e)){
     const d=dist(u,e)
-    const join=u.profile==='healer'
+    const isHealer=u.profile==='healer'||Boolean(u.gear?.doll)
+    const join=isHealer
       ?(d<=u.arm.range||attacking(w,e,u))
       :(d<=u.arm.range||engaged(w,e))
     if(d<best&&visible(u,e)&&join){

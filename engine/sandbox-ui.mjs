@@ -60,8 +60,10 @@ export function heroClassLabel(hero){
   const base=BASE_CLASSES[hero.baseClass]||BASE_CLASSES.soldier
   const sub=hero.subclass?SUBCLASSES[hero.subclass]:null
   const bName=lang==='ru'?base.ru:base.en
-  if(!sub)return bName
-  return (lang==='ru'?sub.ru:sub.en)+' · '+bName
+  if(sub)return (lang==='ru'?sub.ru:sub.en)+' · '+bName
+  const cat=hero.weapon?.cat||hero.weaponItem?.cat||SANDBOX_WEAPONS[hero.key]?.cat
+  if(cat)return bName+' · '+tSb('cats.'+cat)
+  return bName
 }
 
 export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onBackToTitle,onRequestReset,click}){

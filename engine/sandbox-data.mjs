@@ -231,11 +231,23 @@ export const BASE_CLASSES={
     en:'Neophyte',ru:'Неофит',
     subclasses:['archmage','priest','warden'],
     skills:[
-      ['sorcery','Arcana','Тайная мощь'],
-      ['remedy','Mending','Целительство'],
-      ['ward','Aegis Ward','Защита духа']
+      ['sorcery','Destruction','Разрушение'],
+      ['shock','Shock','Оглушение'],
+      ['ward','Magic Ward','Защита от магии']
     ]
   }
+}
+
+// Weapon category determines combat/skill profile for magic casters (and cross-equipped magic weapons)
+// so a Battle Mage never gets healer skills, a Healer never gets offensive nuke skills,
+// and a Buffer gets pure support/aura skills.
+export function sandboxHeroProfile(hero){
+  const wCat=hero?.weapon?.cat||hero?.weaponItem?.cat||SANDBOX_WEAPONS[hero?.weapon?.key||hero?.key]?.cat||null
+  if(wCat==='healer')return 'healer'
+  if(wCat==='buffer')return 'buffer'
+  if(wCat==='battleMage')return 'mage'
+  const base=hero?.baseClass||hero?.profile||'soldier'
+  return base==='neophyte'?'mage':base
 }
 
 export const SUBCLASSES={
