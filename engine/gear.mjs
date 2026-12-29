@@ -4,34 +4,34 @@ import {dist,clearLine} from './land.mjs'
 // Damage, reach, normal period, wind-up (both in ticks), stamina, impact, critical chance.
 export const weapons=Object.fromEntries([
  ['stick','Палка',10,52,14,5,6,.6,.04],
- ['club','Дубина',21,64,13,5,8,1,.08],
- ['spikes','Шипованная дубина',26,66,14,5,9,1.25,.11],
- ['sword','Короткий гоблинский меч',30,70,12,4,8,1.05,.15],
- ['spear','Копьё стражника',30,96,12,4,8,1.58,.15],
- ['rapier','Шпага',32,74,8,3,6,.28,.14],
- ['longbow','Тисовый лук',24,485,10,4,7,.91,.16,'shot'],
- ['doll','Плетёная кукла',0,285,21,5,5,0,0,'heal'],
+ ['club','Дубина',18,64,14,5,8,.95,.08],
+ ['spikes','Шипованная дубина',22,66,15,5,9,1.15,.10],
+ ['sword','Короткий гоблинский меч',26,70,13,4,8,1.00,.14],
+ ['spear','Копьё стражника',24,96,14,4,8,1.32,.12],
+ ['rapier','Шпага',23,74,10,3,6,.28,.14],
+ ['longbow','Тисовый лук',20,420,13,4,7,.84,.14,'shot'],
+ ['doll','Плетёная кукла',0,285,34,5,5,0,0,'heal'],
  ['stone','Камни',6,192,14,5,6,.46,.04,'shot'],
- ['sling','Праща',11,288,10,4,6,.68,.08,'shot'],
- ['bow','Малый гоблинский лук',17,400,10,4,7,.84,.12,'shot'],
+ ['sling','Праща',11,288,12,4,6,.64,.08,'shot'],
+ ['bow','Малый гоблинский лук',16,385,12,4,7,.80,.11,'shot'],
  ['charm','Гоблинский талисман',0,368,38,8,9,0,0,'curse'],
- ['wand','Гоблинский посох',14,184,21,6,9,.91,.07,'spell'],
- ['cross','Гоблинский крест',0,285,21,5,5,0,0,'heal'],
- ['staff','Посох деревенского мага',41,184,29,9,16,1.3,.12,'spell']
+ ['wand','Гоблинский посох',15,196,21,6,9,.90,.08,'spell'],
+ ['cross','Гоблинский крест',0,285,24,5,5,0,0,'heal'],
+ ['staff','Посох деревенского мага',31,184,30,9,16,1.12,.10,'spell']
 ].map(([key,name,damage,range,cycle,wind,cost,impact,crit,mode='melee'])=>
  [key,{key,name,damage,range,cycle,wind,cost,impact,crit,mode,ranged:mode!=='melee',magic:['curse','spell','heal'].includes(mode)}]))
 export const shields={
- kite:{name:'Щит стражника',shot:.9,melee:.4,magic:.2},
- buckler:{name:'Баклер',shot:.5,magic:.1},
- small:{name:'Малый щит',shot:.9,magic:.2},
- medium:{name:'Средний щит',shot:.9,magic:.3}
+ kite:{name:'Щит стражника',shot:.65,melee:.30,magic:.15},
+ buckler:{name:'Баклер',shot:.35,melee:.10,magic:.05},
+ small:{name:'Малый щит',shot:.55,melee:.18,magic:.10},
+ medium:{name:'Средний щит',shot:.65,melee:.25,magic:.15}
 }
 export const titles=Object.fromEntries([...Object.values(weapons).map(x=>[x.key,x.name]),
  ...Object.entries(shields).map(([k,v])=>[k,v.name]),['mail','Кольчуга стражника'],['helmet','Гоблинский шлем'],['leather','Кожаный доспех']])
 const ranks={melee:['stick','club','spikes','sword'],ranged:['stone','sling','bow','longbow'],shield:['buckler','small','medium'],helmet:['helmet']}
 const slots=['melee','ranged','shield','helmet']
 export const REACH=70,LOOT_RANGE=310,PICKUP=85
-export const protection=u=>Math.round(2*bonus(u,'armor'))+(u.gear.mail?10:0)+(u.gear.leather?6:0)+(u.gear.helmet?3:0)
+export const protection=u=>Math.round(2*bonus(u,'armor'))+(u.gear.mail?7:0)+(u.gear.leather?4:0)+(u.gear.helmet?2:0)
 export function outfit(key,extras={}){
   if(key==='doll')return outfit('stick',{doll:key,...extras})
   const item=weapons[key]
@@ -40,7 +40,7 @@ export function outfit(key,extras={}){
 export function selectArm(u,d=Infinity){
   const gun=weapons[u.gear.ranged]
   if(!gun||gun.mode==='shot'&&d<=REACH)return weapons[u.gear.melee]
-  if(gun.mode==='shot'&&u.skills?.reach)return {...gun,range:gun.range*(1+.10*bonus(u,'reach'))}
+  if(gun.mode==='shot'&&u.skills?.reach)return {...gun,range:gun.range*(1+.08*bonus(u,'reach'))}
   return gun
 }
 export function gearLine(u){

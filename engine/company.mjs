@@ -1,55 +1,63 @@
 import {ground,dist,clearLine,growCover} from './land.mjs'
 import {outfit,weapons} from './gear.mjs'
 
-// Only this function creates a map. Even the initial pause and facing belong to it.
-export function buildMap(seed){
+function goblinSkillPool(job){
+  if(job.role==='captain')return ['power','armor','lead','wall','speed']
+  if(job.role==='healer'||job.key==='cross')return ['remedy','prayer']
+  if(job.key==='wand')return ['sorcery','shock','ward']
+  if(job.key==='charm')return ['ward','stride','prayer']
+  if(weapons[job.key].ranged)return ['critical','reach','stride']
+  if(job.role==='officer')return ['power','armor','speed','daze','lead']
+  return ['power','armor','speed']
+}
+function rollSkills(job,level,random){
+  const skills={}
+  const pool=goblinSkillPool(job)
+  for(let r=1;r<level;r++){
+    const key=pool[Math.floor(random()*pool.length)]
+    skills[key]=(skills[key]||0)+1
+  }
+  return skills
+}
+
+// Only this function creates a map. Even the initial pause, facing and goblin builds belong to it.
+export function buildMap(seed,chapter='ch4'){
   let n=seed>>>0
   const random=()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296)
   const choose=a=>a[Math.floor(random()*a.length)]
   const jitter=s=>(random()*2-1)*s
   const cover=growCover(random,seed),jobs=[]
-  const slots=(key,group=0,role='watch',armor={})=>({
-    key,role,gear:outfit(key,armor),group,
+  const slots=(key,group=0,role='watch',armor={},level=1)=>({
+    key,role,gear:outfit(key,armor),group,level,
     kind:role==='captain'?6:armor.shield||role==='officer'?4:weapons[key].ranged?5:3
   })
   function add(unit,points,speed,delay,spread=18,extra={}){
     const path=points.map(([x,y])=>ground(x+jitter(spread),y+jitter(spread)))
-    jobs.push({...unit,points:path,speed,delay,angle:random()*Math.PI*2,until:Math.round(random()*delay),...extra})
+    const lvl=extra.level??unit.level??1
+    const job={...unit,level:lvl,points:path,speed,delay,angle:random()*Math.PI*2,until:Math.round(random()*delay),...extra}
+    job.skills=rollSkills(job,lvl,random)
+    jobs.push(job)
   }
-  function wander(points,weapon){
-    // Keep the first point in its district. Shuffle the rest once.
+  function wander(points,weapon,level=1){
     const rest=points.slice(1),p=[points[0]]
     while(rest.length)p.push(rest.splice(Math.floor(random()*rest.length),1)[0])
-    add(slots(weapon,0,'wander'),p,38,95,34)
+    add(slots(weapon,0,'wander',{},level),p,38,95,34)
   }
-  const first=choose(['stick','stone'])
-  wander([[1690,3014],[1870,2930],[1900,3128],[1566,3099]],first)
-  wander([[690,3140],[823,3330],[542,3471],[490,3277],[591,3050]],first==='stick'?'stone':'stick')
-  add(slots('spikes',0,'ambush'),[choose([[1468,2791],[1251,2777],[1086,2787],[1362,2760]])],0,0,7)
-  add(slots('bow',0,'hunter',random()<.28?{leather:true}:{}),
-    [[1540,2115],[1399,1893],[982,1737],[1312,1430],[1692,1413],[1924,2062]],32,156,110)
-  add(slots('stick',0,'patrol',{shield:'buckler'}),
-    [[1903,3438],[1979,3591],[2391,3718],[2880,3670],[2578,3770],[2021,3584]],54,34,25)
-  add(slots('sling',0,'patrol'),[[2220,2760],[1984,2923],[2309,2718],[2775,2428],[2593,2781],[2230,3042]],
-    55,29,28,{messenger:true})
-  function ordinary(key,group){
+  function ordinary(key,group,level=1){
     const armor={}
     if(!weapons[key].magic){
       if(!weapons[key].ranged&&random()<.4)armor.shield='buckler'
       if(random()<.24)armor.helmet='helmet'
     }
-    return slots(key,group,'watch',armor)
+    return slots(key,group,'watch',armor,level)
   }
-  function officer(key,group){
-    // Casters carry no shields or helmets.
+  function officer(key,group,level=3){
     const armor=key==='wand'?{leather:true}:choose([{leather:true},{helmet:'helmet'},{shield:'small'}])
-    return slots(key,group,'officer',armor)
+    return slots(key,group,'officer',armor,level)
   }
   const normal=()=>choose(['stick','club','club','spikes','sling','stone','charm'])
   const officers=['sword','wand','bow']
   const nextOfficer=()=>officers.splice(Math.floor(random()*officers.length),1)[0]
-  const two=choose([['charm','sling'],['charm','stone'],['club','charm']])
-  const three=nextOfficer(),four=nextOfficer(),five=nextOfficer()
   function post(id,[x,y],members,roam){
     const facing=random()*6.28
     for(const [j,m] of members.entries()){
@@ -61,14 +69,60 @@ export function buildMap(seed){
       add(m,path,j<roam?42:0,82,18,{messenger})
     }
   }
-  post(2,choose([[2784,2320],[2975,2194],[2933,2280]]),two.map(k=>ordinary(k,2)),2)
+
+  // Chapter 1: Compact village skirmish (6 goblins, Lv. 1-2) for 2 starting heroes.
+  if(chapter==='ch1'){
+    const first=choose(['stick','stone'])
+    wander([[1690,3014],[1870,2930],[1900,3128],[1566,3099]],first,1)
+    wander([[690,3140],[823,3330],[542,3471],[490,3277],[591,3050]],first==='stick'?'stone':'stick',1)
+    add(slots('spikes',0,'ambush',{},2),[choose([[1468,2791],[1251,2777],[1086,2787],[1362,2760]])],0,0,7)
+    add(slots('sling',0,'patrol',{},1),[[1903,3438],[1979,3591],[2210,3640],[1960,3500]],52,32,20)
+    post(2,[2080,2920],[ordinary('club',2,2),ordinary(choose(['sling','stone']),2,1)],1)
+    return {seed,chapter,cover,jobs}
+  }
+
+  // Chapter 2: The Messenger & Central Outpost (10 goblins, Lv. 1-3) for up to 4 heroes.
+  if(chapter==='ch2'){
+    const first=choose(['stick','stone'])
+    wander([[1690,3014],[1870,2930],[1900,3128],[1566,3099]],first,1)
+    wander([[690,3140],[823,3330],[542,3471],[490,3277],[591,3050]],first==='stick'?'stone':'stick',2)
+    add(slots('spikes',0,'ambush',{},2),[choose([[1468,2791],[1251,2777],[1086,2787],[1362,2760]])],0,0,7)
+    add(slots('bow',0,'hunter',random()<.3?{leather:true}:{},2),
+      [[1540,2115],[1399,1893],[982,1737],[1312,1430],[1692,1413],[1924,2062]],32,156,90)
+    add(slots('stick',0,'patrol',{shield:'buckler'},2),
+      [[1903,3438],[1979,3591],[2391,3718],[2880,3670],[2578,3770],[2021,3584]],54,34,25)
+    add(slots('sling',0,'patrol',{},2),[[2220,2760],[1984,2923],[2309,2718],[2775,2428],[2593,2781],[2230,3042]],
+      55,29,28,{messenger:true})
+    const off=nextOfficer()
+    post(2,choose([[2784,2320],[2975,2194],[2933,2280]]),
+      [ordinary('club',2,2),ordinary('charm',2,2),ordinary(choose(['sling','stone']),2,2),officer(off,2,3)],2)
+    return {seed,chapter,cover,jobs}
+  }
+
+  // Chapter 3 (15 goblins, Lv. 2-4) and Chapter 4 (full 20 goblins, Lv. 2-5).
+  const isCh3=chapter==='ch3'
+  const first=choose(['stick','stone'])
+  wander([[1690,3014],[1870,2930],[1900,3128],[1566,3099]],first,2)
+  wander([[690,3140],[823,3330],[542,3471],[490,3277],[591,3050]],first==='stick'?'stone':'stick',2)
+  add(slots('spikes',0,'ambush',{},2),[choose([[1468,2791],[1251,2777],[1086,2787],[1362,2760]])],0,0,7)
+  add(slots('bow',0,'hunter',random()<.28?{leather:true}:{},2),
+    [[1540,2115],[1399,1893],[982,1737],[1312,1430],[1692,1413],[1924,2062]],32,156,110)
+  add(slots('stick',0,'patrol',{shield:'buckler'},2),
+    [[1903,3438],[1979,3591],[2391,3718],[2880,3670],[2578,3770],[2021,3584]],54,34,25)
+  add(slots('sling',0,'patrol',{},2),[[2220,2760],[1984,2923],[2309,2718],[2775,2428],[2593,2781],[2230,3042]],
+    55,29,28,{messenger:true})
+  const two=choose([['charm','sling'],['charm','stone'],['club','charm']])
+  const three=nextOfficer(),four=nextOfficer(),five=nextOfficer()
+  post(2,choose([[2784,2320],[2975,2194],[2933,2280]]),two.map((k,i)=>ordinary(k,2,i?3:2)),2)
   post(3,choose([[1853,1260],[2032,1270],[1790,1375]]),
-    [ordinary('club',3),ordinary(normal(),3),officer(three,3)],choose([1,2]))
+    [ordinary('club',3,2),ordinary(normal(),3,3),officer(three,3,3)],choose([1,2]))
   post(4,choose([[4668,2538],[4903,2700],[4795,2574]]),
-    [ordinary('spikes',4),ordinary('club',4),ordinary(normal(),4),officer(four,4)],random()<.16?1:0)
-  post(5,[4680,1225],[ordinary('club',5),ordinary(normal(),5),slots('cross',5,'healer'),
-    officer(five,5),slots('sword',5,'captain',{helmet:'helmet',leather:true,shield:'medium'})],0)
-  return {seed,cover,jobs}
+    [ordinary('spikes',4,3),ordinary('club',4,3),ordinary(normal(),4,3),officer(four,4,4)],random()<.16?1:0)
+  if(!isCh3){
+    post(5,[4680,1225],[ordinary('club',5,3),ordinary(normal(),5,3),slots('cross',5,'healer',{},4),
+      officer(five,5,4),slots('sword',5,'captain',{helmet:'helmet',leather:true,shield:'medium'},5)],0)
+  }
+  return {seed,chapter,cover,jobs}
 }
 export function onDuty(u,job,index){
   const p=job.points[0]

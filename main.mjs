@@ -1,7 +1,8 @@
-import {paths,HP_STEP,UNLOCKS,curve,healRadius,cooldown,namesFor,partyOrder,isUnlocked,unlockedList,normalizeStory} from './engine/heroes.mjs'
-import {LANGUAGES,getLang,setLang,t,tWeapon,tRole,tHeroClass,tHeroBio,tSkill} from './engine/i18n.mjs'
+import {paths,HP_STEP,UNLOCKS,xpNeeded,namesFor,partyOrder,isUnlocked,unlockedList,chapterRules,normalizeStory} from './engine/heroes.mjs'
+import {CHAPTERS,chapterById,emptyCampaign,isChapterOpen,parentSnapshot,hasUpdatedParent,createChapterStory,recordChapterOutcome,migrateToCampaign} from './engine/campaign.mjs'
+import {LANGUAGES,getLang,setLang,t,tWeapon,tRole,tHeroClass,tHeroBio,tSkill,tChapterTitle,tChapterDesc} from './engine/i18n.mjs'
 import {chart} from './engine/chart.mjs'
-import {HZ,ROSTER,TYPES,learn,advance,begin,canon,continueAfterDeath,rescuersFor,clock,emptyStory,ground,dist,living,options,visible} from './engine/world.mjs'
+import {HZ,ROSTER,TYPES,learn,advance,begin,canon,suspend,continueBranch,rescuersFor,clock,ground,dist,living,options,visible} from './engine/world.mjs'
 import {createScene} from './engine/scene.mjs'
 import * as audio from './engine/sound.mjs'
 
@@ -16,85 +17,109 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.0'
+const version='0.1.3.1'
 const stamp=ticks=>clock(ticks)+(getLang()==='ru'?',':'.')+Math.floor(ticks%HZ*10/HZ)
-let scene,w,saveDB,story,choice=0,mode='loading',resumeMode='',accept
+let scene,w,saveDB,campaign,story,selectedChapter='ch1',choice=0,mode='loading',resumeMode='',accept
 let pressed=new Set(),input={},mouse=null,stick=null,touchAtk=false,queuedUntil=0
 let prev=0,lag=0,endTime=0,uiTick=-1,detail=false
 let frames=0,measured=0,fps=0,low=0,high=0,frameMs=0
-let pendingBranch=null,rescueHint=null,nameCache={key:'',list:[]}
+let pendingBranch=null,rescueHint=null
 const interval=1000/HZ
 const sceneReady=createScene(field,()=>{if(mode==='play')pause()}).catch(e=>{console.error(e);return null})
 
-function heroNames(){
-  const key=(story?.map?.seed??0)+':'+getLang()
-  if(nameCache.key!==key){
-    nameCache={key,list:namesFor(story.map.seed,getLang())}
-  }
-  return nameCache.list
-}
-function heroName(i){return heroNames()[i]||story?.names?.[i]||''}
+function heroName(i){return namesFor(0,getLang())[i]||''}
 
-async function loadStory(){
+async function loadCampaign(){
   return new Promise(resolve=>{
     let open
-    try{open=indexedDB.open('timeUndoStory',1)}catch{return resolve(emptyStory())}
+    try{open=indexedDB.open('timeUndoStory',1)}catch{return resolve(emptyCampaign())}
     open.onupgradeneeded=()=>open.result.createObjectStore('battles')
-    open.onerror=open.onblocked=()=>resolve(emptyStory())
+    open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=['0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
         req.onsuccess=()=>{
           const saved=req.result
-          if(saved?.map?.jobs){
-            if(key===version)return resolve(normalizeStory(saved))
-            const created=normalizeStory(
-              key==='0.1.2.4'||key==='0.1.2.3'
-                ?saved
-                :{...saved,legacyTicks:saved.ticks,names:key==='0.1.2.1'?namesFor(saved.map.seed):saved.names}
-            )
-            persist(created)
-            return resolve(created)
+          if(key===version&&saved?.nodes?.ch1){
+            for(const ch of CHAPTERS){
+              if(!saved.nodes[ch.id])saved.nodes[ch.id]={id:ch.id,completed:false,snapshot:null,snapshotRev:0,parentRev:0,story:null}
+              if(saved.nodes[ch.id].story)saved.nodes[ch.id].story=normalizeStory(saved.nodes[ch.id].story)
+            }
+            return resolve(saved)
+          }
+          if(key!==version&&saved?.map?.jobs){
+            const migrated=migrateToCampaign(saved)
+            persist(migrated)
+            return resolve(migrated)
           }
           if(idx+1<chain.length)return read(idx+1)
-          const fresh=emptyStory()
+          const fresh=emptyCampaign()
           persist(fresh)
           resolve(fresh)
         }
-        req.onerror=()=>resolve(emptyStory())
+        req.onerror=()=>resolve(emptyCampaign())
       }
       read(0)
     }
   })
 }
-function persist(value=story){
-  if(!saveDB)return
+function persist(value=campaign){
+  if(!saveDB||!value)return
   try{
     const store=saveDB.transaction('battles','readwrite').objectStore('battles')
     store.put(value,version)
   }catch(err){console.warn(err)}
 }
-function hasActiveStory(){
-  return !!story&&story.layer>0&&options(story).length>0
+function hasCampaignProgress(){
+  if(!campaign)return false
+  return CHAPTERS.some(ch=>{
+    const n=campaign.nodes[ch.id]
+    return n?.completed||(n?.story&&n.story.layer>0)
+  })
 }
-function resetStory(goMenu=true){
+function commitStory(nextStory){
+  story=nextStory
+  const cid=story.chapter||campaign.current||'ch1'
+  campaign.current=cid
+  recordChapterOutcome(campaign,cid,story)
+  persist()
+}
+function resetCampaign(openChain=true){
   rescueHint=null
   pendingBranch=null
-  story=emptyStory()
+  campaign=emptyCampaign()
+  selectedChapter='ch1'
+  story=null
   persist()
-  if(goMenu)menu()
+  if(openChain)campaignScreen()
   else titleScreen()
 }
+function openChapter(id,forceFresh=false){
+  if(!isChapterOpen(campaign,id))return
+  rescueHint=null
+  pendingBranch=null
+  campaign.current=id
+  selectedChapter=id
+  const node=campaign.nodes[id]
+  if(forceFresh||!node.story){
+    story=createChapterStory(campaign,id,forceFresh)
+    persist()
+  }else{
+    story=node.story
+  }
+  menu()
+}
+
 function portrait(el,i){
   const {art,panel:p}=ROSTER[i]
   el.style.setProperty('--pos',p*50+'%')
   el.style.setProperty('--image','url(assets/'+['heroes','party-0','party-1'][art]+'.webp)')
 }
 function hideOverlays(){
-  for(const item of ['#title','#menu','#hud','#hurt','#meter','#field','#stop','#flash','#modal','#growth','#branch','#roster','#settings'])show(item,false)
+  for(const item of ['#title','#campaign','#menu','#hud','#hurt','#meter','#field','#stop','#flash','#modal','#growth','#branch','#roster','#settings'])show(item,false)
 }
 function applyStaticTranslations(){
   document.documentElement.lang=getLang()
@@ -102,10 +127,14 @@ function applyStaticTranslations(){
   if(desc)desc.setAttribute('content',t('metaDescription'))
   text('#tagline',t('tagline'))
   text('#titleContinue span',t('continueBtn'))
-  text('#titleStart span',hasActiveStory()?t('newStory'):t('start'))
+  text('#titleStart span',hasCampaignProgress()?t('newStory'):t('start'))
   text('#titleSettings span',t('settings'))
   text('#toTitle',t('backToMenu'))
-  text('#reset',t('newStory'))
+  text('#toCampaign',t('chaptersBtn'))
+  text('#campBack',t('backToMenu'))
+  text('#campReset',t('newStory'))
+  text('#reset',t('restartChapter'))
+  $('#campaign').setAttribute('aria-label',t('campaignTitle'))
   $('#menu').setAttribute('aria-label',t('chooseHero'))
   $('#map').setAttribute('aria-label',t('mapLabel'))
   $('#hit').setAttribute('aria-label',t('attackLabel'))
@@ -135,6 +164,7 @@ function switchLanguage(code){
   setLang(code)
   applyStaticTranslations()
   if(mode==='title')titleScreen()
+  else if(mode==='campaign')campaignScreen()
   else if(mode==='menu')menu()
   else if(mode==='roster')openRoster()
   else if(mode==='settings')openSettings(resumeMode)
@@ -151,11 +181,129 @@ function titleScreen(){
   show('#backdrop',true)
   show('#title',true)
   applyStaticTranslations()
-  const active=hasActiveStory()
+  const active=hasCampaignProgress()
   const cont=$('#titleContinue'),start=$('#titleStart')
   cont.disabled=!active
   cont.className=active?'primary':'secondary'
   start.className=active?'secondary':'primary'
+}
+
+// Story Chain Screen (DAG event map supporting future forks/branches)
+function campaignScreen(){
+  w=null
+  pendingBranch=null
+  mode='campaign'
+  applyStaticTranslations()
+  hideOverlays()
+  show('#backdrop',true)
+  show('#campaign',true)
+  text('#campTitle',t('campaignTitle'))
+  text('#campSub',t('campaignSub'))
+  show('#campReset',hasCampaignProgress())
+
+  // Default focus to latest open uncompleted chapter or current chapter
+  if(!isChapterOpen(campaign,selectedChapter)){
+    selectedChapter=CHAPTERS.find(c=>isChapterOpen(campaign,c.id)&&!campaign.nodes[c.id].completed)?.id||campaign.current||'ch1'
+  }
+
+  // Render SVG edges from node.next
+  const svg=$('#chainEdges')
+  const pathsMarkup=[]
+  for(const ch of CHAPTERS){
+    const fromDone=campaign.nodes[ch.id]?.completed
+    const x1=ch.pos.x*10,y1=ch.pos.y*3.2
+    for(const nextId of ch.next){
+      const to=chapterById(nextId)
+      const x2=to.pos.x*10,y2=to.pos.y*3.2
+      const mx=(x1+x2)/2
+      const stroke=fromDone?'#ecc67c':'#6d5a3e'
+      const dash=fromDone?'':' stroke-dasharray="9 7"'
+      pathsMarkup.push(`<path d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="${fromDone?3.2:2}" stroke-opacity="${fromDone?.88:.45}"${dash}/>`)
+    }
+  }
+  svg.innerHTML=pathsMarkup.join('')
+
+  // Render interactive nodes
+  const wrap=$('#chainNodes')
+  wrap.replaceChildren()
+  const romans=['I','II','III','IV','V','VI']
+  for(const ch of CHAPTERS){
+    const node=campaign.nodes[ch.id]
+    const open=isChapterOpen(campaign,ch.id)
+    const active=open&&!node.completed&&node.story&&node.story.layer>0
+    const statusKey=node.completed?'chapterStatusDone':active?'chapterStatusActive':open?'chapterStatusReady':'chapterStatusLocked'
+    const btn=document.createElement('button')
+    btn.type='button'
+    btn.className='c-node '+(node.completed?'done':active?'active':open?'open':'locked')
+    btn.style.left=ch.pos.x+'%'
+    btn.style.top=ch.pos.y+'%'
+    btn.disabled=!open
+    btn.setAttribute('aria-pressed',String(selectedChapter===ch.id))
+    let chipsHtml=''
+    if(node.completed&&node.snapshot?.survivors?.length){
+      chipsHtml='<div class="c-chips">'+node.snapshot.survivors.map(hid=>{
+        const lv=node.snapshot.roster?.[hid]?.level||1
+        const {art,panel:p}=ROSTER[hid]
+        const img='assets/'+['heroes','party-0','party-1'][art]+'.webp'
+        return `<span class="c-chip"><i style="--pos:${p*50}%;--image:url(${img})"></i>${t('levelShort',{n:lv})}</span>`
+      }).join('')+'</div>'
+    }
+    btn.innerHTML=`<div class="c-top"><span>${romans[ch.index-1]||ch.index}</span><span class="c-status">${t(statusKey)}</span></div>`+
+      `<div class="c-title">${tChapterTitle(ch.id)}</div>`+
+      `<div class="c-meta">${t('chapterMeta',{enemies:ch.enemies,min:ch.levels[0],max:ch.levels[1]})}</div>`+
+      chipsHtml
+    btn.onclick=()=>{audio.click();selectedChapter=ch.id;campaignScreen()}
+    btn.ondblclick=()=>{if(open){audio.click();openChapter(ch.id,false)}}
+    wrap.append(btn)
+  }
+  renderCampaignDetail()
+}
+function renderCampaignDetail(){
+  const ch=chapterById(selectedChapter)
+  const node=campaign.nodes[ch.id]
+  const snap=node.completed?node.snapshot:parentSnapshot(campaign,ch.id)
+  const hasProgress=Boolean(node.story&&node.story.layer>0&&!node.story.won)
+  const updated=hasUpdatedParent(campaign,ch.id)
+
+  text('#campNodeHead',t('chapterLabel',{n:ch.index})+' · '+tChapterTitle(ch.id))
+  text('#campNodeDesc',tChapterDesc(ch.id))
+
+  const rEl=$('#campNodeRoster')
+  if(snap){
+    const survText=snap.survivors.map(id=>heroName(id)+' ('+t('levelShort',{n:snap.roster?.[id]?.level||1})+')').join(', ')
+    let line=t('chapterSurvivors',{list:survText||'—'})
+    if(snap.fallen?.length){
+      line+=' · '+t('chapterFallenNote',{list:snap.fallen.map(heroName).join(', ')})
+    }
+    rEl.textContent=line
+  }else{
+    rEl.textContent=t('chapterCarryNone')
+  }
+
+  const warn=$('#campNodeWarn')
+  show('#campNodeWarn',updated)
+  if(updated)warn.textContent=t('chapterUpdatedHint')
+
+  const playBtn=$('#campPlay'),altBtn=$('#campAlt')
+  if(node.completed){
+    text('#campPlay span',hasProgress?t('chapterContinue'):t('chapterReplay'))
+    playBtn.onclick=()=>{audio.click();openChapter(ch.id,!hasProgress)}
+    show('#campAlt',hasProgress)
+    if(hasProgress){
+      altBtn.textContent=t('chapterReplay')
+      altBtn.onclick=()=>{audio.click();openChapter(ch.id,true)}
+    }
+  }else if(hasProgress){
+    text('#campPlay span',t('chapterContinue'))
+    playBtn.onclick=()=>{audio.click();openChapter(ch.id,false)}
+    show('#campAlt',true)
+    altBtn.textContent=updated?t('chapterApplyUpdate'):t('restartChapter')
+    altBtn.onclick=()=>{audio.click();openChapter(ch.id,true)}
+  }else{
+    text('#campPlay span',t('chapterPlay'))
+    playBtn.onclick=()=>{audio.click();openChapter(ch.id,updated||!node.story)}
+    show('#campAlt',false)
+  }
 }
 
 function mark(i,play=true){
@@ -170,18 +318,24 @@ function menu(){
   w=null
   pendingBranch=null
   mode='menu'
+  if(!story){campaignScreen();return}
   applyStaticTranslations()
   const picks=options(story)
   hideOverlays()
   show('#backdrop',true)
   show('#menu',true)
   show('#reset',story.layer>0&&picks.length>0)
+  const ch=chapterById(story.chapter||'ch1')
   const ended=!picks.length
   const openCount=unlockedList(story).length
-  const title=ended?(story.won?t('victory'):t('villageFell')):story.layer?t('layerChoose',{n:story.layer+1}):t('chooseHero')
+  const maxInChapter=ch.heroes.length
+  const nextId=ch.next[0]||null
+  const endHeading=story.won?(nextId?t('victory'):t('campaignVictory')):t('villageFell')
+  const chTag=t('chapterLabel',{n:ch.index})+' · '+tChapterTitle(ch.id)
+  const title=ended?endHeading:(story.layer?chTag+' · '+t('layer',{n:story.layer+1}):chTag)
   text('#subtitle',title)
   const rb=$('#rosterBtn')
-  rb.innerHTML=t('heroesCount',{open:openCount,total:ROSTER.length})+'<i>?</i>'
+  rb.innerHTML=t('heroesCount',{open:openCount,total:maxInChapter})+'<i>?</i>'
   rb.setAttribute('title',t('heroesCountHint'))
   show('#rosterBtn',true)
   $('#menu').dataset.size=openCount>4?'many':openCount===4?'four':'three'
@@ -191,7 +345,7 @@ function menu(){
   const prevUnl=Array.isArray(story.previousUnlocked)?story.previousUnlocked:ROSTER.map((_,k)=>k<(story.previousPool??story.pool??3))
   order.forEach(i=>{
     const {kind}=ROSTER[i]
-    const tType=TYPES[kind],s=story.status[i],b=document.createElement('button')
+    const tType=TYPES[kind],s=story.status[i],carry=story.carryOver?.[i],b=document.createElement('button')
     b.type='button';b.className='card';b.dataset.kind=kind;b.dataset.hero=i
     b.dataset.status=s?.dead?'dead':s?.saved?'saved':'ready'
     portrait(b,i)
@@ -205,7 +359,8 @@ function menu(){
     b.disabled=!picks.includes(i)
     const weaponLabel=kind===2?t('ordinaryStaff'):tWeapon(tType.key)
     const label=s?.dead?t('statusDead',{time:stamp(s.dead)}):s?.saved?(s.cut?t('statusCut',{time:stamp(s.saved)}):t('statusSaved',{time:stamp(s.saved)})):weaponLabel
-    const lvl=s?.level>1?t('levelShort',{n:s.level})+' · ':''
+    const shownLevel=s?.level||carry?.level||1
+    const lvl=shownLevel>1?t('levelShort',{n:shownLevel})+' · ':''
     const ribbon=isCanRescue?'<span class="rescue-tag can">'+t('rescuerBadge')+'</span>'
       :isFallenRescue?'<span class="rescue-tag fallen">'+t('fallenBadge')+'</span>'
       :fresh?'<span class="arrival">'+t('arrivalBadge')+'</span>':''
@@ -218,15 +373,23 @@ function menu(){
     b.ondblclick=()=>{if(!b.disabled){mark(i,false);fight()}}
     panel.append(b)
   })
-  if(!ended){
+  show('#replayBtn',ended&&story.won)
+  if(ended&&story.won){
+    text('#enterLabel',nextId?t('nextChapter'):t('chaptersBtn'))
+    text('#replayBtn',t('replayChapter'))
+  }else if(ended){
+    text('#enterLabel',t('restartChapter'))
+  }else{
     const preferred=rescueHint?.rescuers?.find(id=>picks.includes(id))
     mark(preferred??order.find(id=>picks.includes(id))??order[0],false)
-  }else text('#enterLabel',t('newStory'))
+  }
   $('#fight').disabled=false
 }
 
-function unlockConditionText(rule){
-  if(!rule||rule.type==='start')return t('unlockStart')
+function unlockConditionText(rule,fallenPrev=false){
+  if(fallenPrev)return t('unlockFallenBefore')
+  if(!rule||rule.type==='locked')return t('unlockLockedChapter')
+  if(rule.type==='start')return t('unlockStart')
   if(rule.type==='deathOrTime')return t('unlockDeathOrTime',{time:clock(rule.ticks)})
   if(rule.type==='kills')return t('unlockKills',{kills:rule.kills})
   if(rule.type==='deathOrKillsTime')return t('unlockDeathOrKillsTime',{deaths:rule.deaths,kills:rule.kills,time:clock(rule.ticks)})
@@ -234,7 +397,7 @@ function unlockConditionText(rule){
   return ''
 }
 function unlockProgressChips(rule){
-  if(!rule||rule.type==='start')return []
+  if(!rule||rule.type==='start'||rule.type==='locked')return []
   const deaths=story.deaths||0,kills=story.peakKills||0,ticks=story.peakTicks||0
   const chips=[]
   if(rule.deaths)chips.push(t('progressDeaths',{cur:Math.min(deaths,rule.deaths),need:rule.deaths}))
@@ -250,23 +413,27 @@ function openRoster(){
   text('#rosterClose',t('close'))
   const grid=$('#rosterGrid')
   grid.replaceChildren()
+  const rules=chapterRules(story)
   ROSTER.forEach((_,i)=>{
-    const open=isUnlocked(story,i),rule=UNLOCKS[i]
+    const open=isUnlocked(story,i),rule=rules[i]
+    const fallenPrev=Boolean(story.fallenBefore?.[i])
+    const laterChapter=rule?.type==='locked'
     const card=document.createElement('div')
     card.className='r-card '+(open?'unlocked':'locked')
     const art=document.createElement('div')
     art.className='r-art'
-    if(open)portrait(art,i)
+    if(open||fallenPrev)portrait(art,i)
     else art.innerHTML=symbol('question')
     const badge=document.createElement('span')
     badge.className='r-badge'
-    badge.textContent=open?t('unlockedBadge'):t('lockedBadge')
+    badge.textContent=open?t('unlockedBadge'):fallenPrev?t('fallenPrevBadge'):laterChapter?t('lockedChapterBadge'):t('lockedBadge')
     const body=document.createElement('div')
     body.className='r-body'
-    const chips=open?[]:unlockProgressChips(rule)
-    body.innerHTML='<div class="r-name">'+(open?tHeroClass(i):t('lockedHero'))+'</div>'+
-      (open?'<div class="r-person">'+heroName(i)+'</div>':'')+
-      '<div class="r-cond">'+unlockConditionText(rule)+'</div>'+
+    const chips=open||fallenPrev||laterChapter?[]:unlockProgressChips(rule)
+    const lv=story.status[i]?.level||story.carryOver?.[i]?.level||1
+    body.innerHTML='<div class="r-name">'+(open||fallenPrev?tHeroClass(i):t('lockedHero'))+'</div>'+
+      (open||fallenPrev?'<div class="r-person">'+heroName(i)+(lv>1?' · '+t('levelShort',{n:lv}):'')+'</div>':'')+
+      '<div class="r-cond">'+unlockConditionText(rule,fallenPrev)+'</div>'+
       (chips.length?'<div class="r-prog">'+chips.map(c=>'<span>'+c+'</span>').join('')+'</div>':'')
     card.append(art,badge,body)
     grid.append(card)
@@ -327,25 +494,26 @@ function closeSettings(){
   show('#settings',false)
   mode=resumeMode||'title'
   if(mode==='title')titleScreen()
+  else if(mode==='campaign')campaignScreen()
   else if(mode==='menu')menu()
 }
 
 function openBranch(cutStory,keepStory,world){
-  pendingBranch={cutStory,keepStory,fallenId:world.id,at:world.tick,prior:world.prior}
+  pendingBranch={cutStory,keepStory,fallenId:world.id,at:world.tick,prior:world.prior,suspended:Boolean(world.suspended)}
   mode='branch'
   renderBranch()
   show('#branch',true)
 }
 function renderBranch(){
   if(!pendingBranch)return
-  const {cutStory,keepStory,fallenId,at,prior}=pendingBranch
+  const {cutStory,keepStory,fallenId,at,prior,suspended}=pendingBranch
   const fallenName=heroName(fallenId),timeStr=stamp(at)
   text('#branchTitle',t('branchTitle'))
   const fallenBox=$('#branchFallen')
   fallenBox.replaceChildren()
   const av=document.createElement('div');av.className='mini-avatar';portrait(av,fallenId)
   const lead=document.createElement('span')
-  lead.textContent=t('branchLead',{hero:fallenName,time:timeStr})
+  lead.textContent=t(suspended?'branchPauseLead':'branchLead',{hero:fallenName,time:timeStr})
   fallenBox.append(av,lead)
 
   // Option 1: Rewind
@@ -366,7 +534,7 @@ function renderBranch(){
 
   // Option 2: Keep future
   text('#branchKeepTitle',t('branchKeepTitle'))
-  text('#branchKeepDesc',t('branchKeepDesc',{time:timeStr}))
+  text('#branchKeepDesc',t(suspended?'branchPauseKeepDesc':'branchKeepDesc',{hero:fallenName,time:timeStr}))
   text('#branchKeepBtn',t('branchKeepBtn'))
   const keepList=$('#branchKeepList')
   keepList.replaceChildren()
@@ -394,46 +562,82 @@ function renderBranch(){
 
   const rescueBox=$('#branchRescueBox')
   rescueBox.replaceChildren()
-  const rescuers=rescuersFor(keepStory,fallenId)
   if(keepStory.won){
     rescueBox.className=''
     rescueBox.textContent=t('branchKeepResultWin')
-  }else if(rescuers.length){
+  }else if(suspended){
     rescueBox.className=''
-    const head=document.createElement('div')
-    head.textContent=t('branchRescuers',{hero:fallenName,time:timeStr})
-    const chips=document.createElement('div');chips.className='rescuer-chips'
-    for(const rid of rescuers){
-      const chip=document.createElement('span');chip.className='rescuer-chip'
-      const rt=keepStory.status[rid]?.saved||0
-      chip.textContent=heroName(rid)+' · '+(rt?stamp(rt):'00:00')
-      chips.append(chip)
-    }
-    const hint=document.createElement('div');hint.className='rescue-note'
-    hint.textContent=t('branchRescueHint',{hero:fallenName,time:timeStr})
-    rescueBox.append(head,chips,hint)
+    rescueBox.textContent=t('branchPausedNote',{hero:fallenName,time:timeStr})
   }else{
-    rescueBox.className='permanent'
-    rescueBox.textContent=t('branchPermanent',{hero:fallenName,time:timeStr})
+    const rescuers=rescuersFor(keepStory,fallenId)
+    if(rescuers.length){
+      rescueBox.className=''
+      const head=document.createElement('div')
+      head.textContent=t('branchRescuers',{hero:fallenName,time:timeStr})
+      const chips=document.createElement('div');chips.className='rescuer-chips'
+      for(const rid of rescuers){
+        const chip=document.createElement('span');chip.className='rescuer-chip'
+        const rt=keepStory.status[rid]?.saved||0
+        chip.textContent=heroName(rid)+' · '+(rt?stamp(rt):'00:00')
+        chips.append(chip)
+      }
+      const hint=document.createElement('div');hint.className='rescue-note'
+      hint.textContent=t('branchRescueHint',{hero:fallenName,time:timeStr})
+      rescueBox.append(head,chips,hint)
+    }else{
+      rescueBox.className='permanent'
+      rescueBox.textContent=t('branchPermanent',{hero:fallenName,time:timeStr})
+    }
   }
 }
 function commitBranch(useKeep){
   if(mode!=='branch'||!pendingBranch)return
-  const {cutStory,keepStory,fallenId}=pendingBranch
+  const {cutStory,keepStory,fallenId,suspended}=pendingBranch
   audio.click()
   audio.rewind()
-  story=useKeep?keepStory:cutStory
-  rescueHint=useKeep?{fallen:fallenId,rescuers:rescuersFor(keepStory,fallenId)}:null
+  const chosen=useKeep?keepStory:cutStory
+  rescueHint=useKeep&&!suspended?{fallen:fallenId,rescuers:rescuersFor(keepStory,fallenId)}:null
   pendingBranch=null
-  persist()
+  commitStory(chosen)
   show('#branch',false)
+  menu()
+}
+
+// Switch hero from pause: commit current hero alive at current tick (like death without dying).
+function switchHeroCommit(){
+  show('#modal',false)
+  if(!w||w.tick<=w.resume){
+    menu()
+    return
+  }
+  suspend(w)
+  show('#stop',false)
+  if(w.hadFuture){
+    const cutStory=canon(w)
+    const keepStory=continueBranch(story,w)
+    openBranch(cutStory,keepStory,w)
+    return
+  }
+  commitStory(canon(w))
+  audio.rewind()
   menu()
 }
 
 async function fight(){
   if(mode!=='menu')return
   audio.activate()
-  if(!options(story).length){resetStory(true);return}
+  const picks=options(story)
+  if(!picks.length){
+    const ch=chapterById(story.chapter||'ch1')
+    if(story.won){
+      const nextId=ch.next[0]
+      if(nextId)openChapter(nextId,false)
+      else campaignScreen()
+    }else{
+      openChapter(ch.id,true)
+    }
+    return
+  }
   rescueHint=null
   mode='loading'
   audio.click()
@@ -483,7 +687,7 @@ function updateHud(){
   if(w.tick%3===0||!$('#map').dataset.drawn){drawMap(w,scene.cam);$('#map').dataset.drawn=1}
   const p=w.player
   text('.name',heroName(p.id).split(' ')[0]+' · '+t('levelShort',{n:p.level}))
-  $('#xp i').style.transform='scaleX('+p.xp/p.level+')'
+  $('#xp i').style.transform='scaleX('+Math.min(1,p.xp/xpNeeded(p.level))+')'
   show('#pain',!!p.skills.pain)
   if(p.skills.pain){
     const wait=p.coolUntil-w.tick
@@ -507,7 +711,8 @@ function updateHud(){
   const enemy=w.actors[p.target]
   show('#target',living(enemy)&&visible(p,enemy))
   if(living(enemy)){
-    text('#target span',tRole(enemy.roleKey)+' · '+tWeapon(enemy.arm.key))
+    const eLvl=enemy.level>1?' · '+t('levelShort',{n:enemy.level}):''
+    text('#target span',tRole(enemy.roleKey)+eLvl+' · '+tWeapon(enemy.arm.key))
     $('#target i').style.transform='scaleX('+enemy.hp/enemy.type.hp+')'
   }
 }
@@ -522,7 +727,7 @@ function updateMeter(now){
   meter.textContent=(detail?scene.name+' · '+field.width+'×'+field.height+' · '+w.actors.filter(living).length+' · t'+w.tick+' · '+frameMs.toFixed(1)+' ms · ':'')+fps+' FPS'
 }
 function frame(now){
-  if(mode==='menu'||mode==='title'||mode==='loading'||mode==='branch'||mode==='roster'||mode==='settings')return
+  if(mode==='menu'||mode==='title'||mode==='campaign'||mode==='loading'||mode==='branch'||mode==='roster'||mode==='settings')return
   const dt=Math.max(0,Math.min(240,now-prev))
   prev=now
   if(mode==='play'){
@@ -541,14 +746,12 @@ function frame(now){
         show('#stop',false)
         if(w.player.dead&&w.hadFuture){
           const cutStory=canon(w)
-          const keepStory=continueAfterDeath(story,w)
+          const keepStory=continueBranch(story,w)
           pendingBranch={cutStory,keepStory,world:w}
         }else{
-          // Commit immediately when there is no future branch to choose between.
-          story=canon(w)
+          commitStory(canon(w))
           w.tracks=story.tracks
           w.prior=[];w.readers=[]
-          persist()
           pendingBranch=null
         }
         break
@@ -586,13 +789,14 @@ function growth(){
   lag=0
   clearInput()
   const p=w.player
-  text('#levelTitle',t('levelTitle',{n:p.build.length+2}))
+  const nextLv=(p.baseLevel||1)+p.build.length+1
+  text('#levelTitle',t('levelTitle',{n:nextLv}))
   text('#levelHero',t('levelSub',{name:heroName(p.id),hp:HP_STEP}))
   const group=$('#skills')
   group.replaceChildren()
   paths[p.profile].forEach(([key],i)=>{
     const b=document.createElement('button'),rank=(p.skills[key]||0)+1
-    const [title,effect]=tSkill(key,rank,curve,healRadius,cooldown)
+    const [title,effect]=tSkill(key,rank)
     b.innerHTML='<kbd>'+(i+1)+'</kbd><span><strong>'+title+'</strong><em>'+effect+'</em></span><b>'+rank+'</b>'
     b.onclick=()=>chooseBranch(i)
     group.append(b)
@@ -632,7 +836,6 @@ function controls(){
   }
   if(input.target>=0&&(!living(w.actors[input.target])||
      !visible(w.player,w.actors[input.target])&&w.player.pursuit?.id!==input.target))input={}
-  // A completed ground order must not drag a charging fighter back.
   if(input.go&&dist(w.player,input.go)<=2)input={}
   if(mouse?.move){
     let p=scene.toMap(mouse.x,mouse.y)
@@ -648,7 +851,7 @@ function popup(title,action,yes,no){
   show('#modal',true)
 }
 function pause(){
-  if(mode==='play')popup(t('pause'),unpause,t('continueBtn'),t('toHeroSelect'))
+  if(mode==='play')popup(t('pause'),unpause,t('continueBtn'),w.tick>w.resume?t('switchHeroCommit'):t('toHeroSelect'))
 }
 function unpause(){
   show('#modal',false)
@@ -668,23 +871,26 @@ async function toggleFullscreen(){
   else await document.documentElement.requestFullscreen()}catch{show('#full',false)}
 }
 
-$('#titleContinue').onclick=()=>{if(hasActiveStory()){audio.activate();audio.click();menu()}}
+$('#titleContinue').onclick=()=>{if(hasCampaignProgress()){audio.activate();audio.click();campaignScreen()}}
 $('#titleStart').onclick=()=>{
   audio.activate();audio.click()
-  if(hasActiveStory())popup(t('confirmNewStory'),()=>resetStory(true),t('confirmNewStoryYes'),t('cancel'))
-  else if(story.layer>0)resetStory(true)
-  else menu()
+  if(hasCampaignProgress())popup(t('confirmNewStory'),()=>resetCampaign(true),t('confirmNewStoryYes'),t('cancel'))
+  else campaignScreen()
 }
 $('#titleSettings').onclick=()=>{audio.activate();audio.click();openSettings('title')}
+$('#campBack').onclick=()=>{audio.click();titleScreen()}
+$('#campReset').onclick=()=>popup(t('confirmNewStory'),()=>resetCampaign(true),t('confirmNewStoryYes'),t('cancel'))
+$('#toCampaign').onclick=()=>{audio.click();selectedChapter=story?.chapter||campaign.current||'ch1';campaignScreen()}
 $('#toTitle').onclick=()=>{audio.click();titleScreen()}
+$('#replayBtn').onclick=()=>{audio.click();openChapter(story.chapter||'ch1',true)}
 $('#rosterBtn').onclick=()=>{audio.click();openRoster()}
 $('#rosterClose').onclick=closeRoster
 $('#settingsClose').onclick=closeSettings
 $('#branchCutBtn').onclick=()=>commitBranch(false)
 $('#branchKeepBtn').onclick=()=>commitBranch(true)
 
-$('#reset').onclick=()=>popup(t('confirmNewStory'),()=>resetStory(true),t('confirmNewStoryYes'),t('cancel'))
-$('#back').onclick=()=>resumeMode==='play'?menu():unpause()
+$('#reset').onclick=()=>popup(t('confirmResetChapter'),()=>openChapter(story.chapter||'ch1',true),t('confirmResetChapterYes'),t('cancel'))
+$('#back').onclick=()=>resumeMode==='play'?switchHeroCommit():unpause()
 $('#confirm').onclick=()=>accept()
 $('#fight').onclick=fight
 $('#stop').onclick=pause
@@ -765,7 +971,8 @@ window.onkeydown=e=>{
   if(e.code==='Escape'&&!e.repeat){
     if(mode==='dialog')unpause()
     else if(mode==='play')pause()
-    else if(mode==='menu')titleScreen()
+    else if(mode==='menu')campaignScreen()
+    else if(mode==='campaign')titleScreen()
   }else if(mode==='play'){
     if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()
     if(e.code==='Space'&&!e.repeat)queuedUntil=w.tick+5
@@ -777,9 +984,11 @@ window.onkeydown=e=>{
   }else if(mode==='menu'&&!e.repeat){
     if(/^Digit[1-8]$/.test(e.code))mark(Number(panel.children[Number(e.code.slice(5))-1]?.dataset.hero))
     if(e.code==='Enter'&&e.target===document.body)fight()
+  }else if(mode==='campaign'&&!e.repeat){
+    if(e.code==='Enter'&&e.target===document.body)$('#campPlay').click()
   }else if(mode==='title'&&!e.repeat){
     if(e.code==='Enter'&&e.target===document.body){
-      if(hasActiveStory())menu()
+      if(hasCampaignProgress())campaignScreen()
       else $('#titleStart').click()
     }
   }
@@ -796,5 +1005,6 @@ for(let i=0;i<60;i++){
   spark.style.cssText='left:'+Math.random()*100+'%;width:'+(1+Math.random()*2)+'px;height:'+(1+Math.random()*3)+'px;animation-delay:-'+Math.random()*15+'s;animation-duration:'+(6+Math.random()*8)+'s'
   $('#sparks').append(spark)
 }
-story=await loadStory()
+campaign=await loadCampaign()
+selectedChapter=campaign.current||'ch1'
 titleScreen()

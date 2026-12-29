@@ -122,7 +122,33 @@
       <button id="titleSettings" class="secondary"><svg><use href="#cog"/></svg><span>Settings</span></button>
     </div>
     <div id="titleLang" class="lang-switch" role="group" aria-label="Language"></div>
-    <small class="ver">v0.1.3.0</small>
+    <small class="ver">v0.1.3.1</small>
+  </section>
+
+  <section id="campaign" aria-label="Story Chain" hidden>
+    <header class="camp-head">
+      <div class="crest ornament"><svg><use href="#time"/></svg></div>
+      <h2 id="campTitle">Story Chain</h2>
+      <p id="campSub"></p>
+    </header>
+    <div id="chainWrap">
+      <svg id="chainEdges" viewBox="0 0 1000 320" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <div id="chainNodes"></div>
+    </div>
+    <div id="campDetail">
+      <div class="camp-detail-text">
+        <div id="campNodeHead"></div>
+        <p id="campNodeDesc"></p>
+        <div id="campNodeRoster"></div>
+        <div id="campNodeWarn" hidden></div>
+      </div>
+      <div class="camp-detail-actions">
+        <button id="campPlay" class="primary" type="button"><svg><use href="#swords"/></svg><span></span></button>
+        <button id="campAlt" class="secondary" type="button" hidden></button>
+      </div>
+    </div>
+    <button id="campBack" type="button">Main Menu</button>
+    <button id="campReset" type="button">New Campaign</button>
   </section>
 
   <section id="menu" aria-label="Choose a Hero" hidden>
@@ -138,9 +164,13 @@
     <div id="bio"></div>
     <div class="actions">
       <button id="fight" class="primary"><svg><use href="#swords"/></svg><span id="enterLabel">To Battle</span></button>
+      <button id="replayBtn" class="secondary" type="button" hidden></button>
     </div>
-    <button id="toTitle" type="button">Main Menu</button>
-    <button id="reset" type="button" hidden>New Story</button>
+    <div class="menu-nav-left">
+      <button id="toCampaign" type="button">Chapters</button>
+      <button id="toTitle" type="button">Main Menu</button>
+    </div>
+    <button id="reset" type="button" hidden>Restart Chapter</button>
   </section>
 
   <div id="hud" hidden>

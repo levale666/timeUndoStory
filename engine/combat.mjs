@@ -1,6 +1,6 @@
 import {clamp,dist,clearLine,ISO} from './land.mjs'
 import {weapons,selectArm,protection,drops,shields,REACH} from './gear.mjs'
-import {bonus,aura,award,healRadius,cooldown} from './heroes.mjs'
+import {bonus,aura,award,healRadius,cooldown,BLOCK_CAP,CRIT_CAP,wallBonus,parryBonus,wardBonus,shockChance,leadBonus,prayerBonus,feastRatio} from './heroes.mjs'
 import {witness} from './company.mjs'
 export const HZ=30
 export const heading=(a,b)=>Math.atan2((b.y-a.y)/ISO,b.x-a.x)
@@ -21,8 +21,11 @@ export function roll(seed,id,ordinal,salt){
 export function blockChance(u,origin,arm,w){
   const shield=shields[u.gear.shield]
   if(!shield||Math.cos(heading(u,origin)-u.angle)<=0)return 0
-  const base=arm.magic?shield.magic:arm.ranged?shield.shot:shield.melee
-  return base?Math.min(1,base+.04*(w?aura(w,u,'wall'):bonus(u,'wall'))):0
+  const slot=arm.magic?'magic':arm.ranged?'shot':'melee'
+  const base=shield[slot]
+  if(!base)return 0
+  const wallRank=w?aura(w,u,'wall'):(u.skills?.wall||0)
+  return Math.min(BLOCK_CAP[slot],base+wallBonus(wallRank))
 }
 export const disabled=(w,u)=>w.tick<u.stunUntil||w.tick<u.pauseUntil
 export const locked=(w,u)=>disabled(w,u)||u.attack&&w.tick-u.attack.at<=u.attack.arm.wind
@@ -36,7 +39,7 @@ export function prepare(w,u){
      u.close&&u.attack.arm.mode==='shot'))u.attack=null
   u.arm=u.attack?.arm||selectArm(u,u.close?0:Infinity)
   if(disabled(w,u))return
-  const tempo=u.hero?1+.14*bonus(u,'speed')+.16*aura(w,u,'lead'):1
+  const tempo=1+.12*bonus(u,'speed')+leadBonus(aura(w,u,'lead'))
   u.ready=Math.min(100,u.ready+100*tempo*(slowed(w,u)?.56:1)/u.period)
   if(u.ready>99.999999)u.ready=100
   u.lost=Math.min(u.lost,100-u.ready)
@@ -54,7 +57,7 @@ export function attack(w,u,v){
   rest(u,arm.cost)
   emit(w,'wind',u,{to:v.id,arm})
 }
-export function heal(w,u,v,amount=8){
+export function heal(w,u,v,amount=7){
   if(!living(v)||v.hero!==u.hero||(v===u&&!u.gear.doll))return
   const before=v.hp
   v.hp=Math.min(v.type.hp,v.hp+amount)
@@ -70,7 +73,7 @@ export function mend(w,u){
     (v===u?!w.legacyTicks||w.tick>w.legacyTicks:dist(u,v)<=healRadius(area)&&clearLine(u,v)))
   if(!targets.length)return
   if(!area)targets.sort((a,b)=>Number(disabled(w,b))-Number(disabled(w,a))||a.hp/a.type.hp-b.hp/b.type.hp)
-  const amount=Math.round(8*(1+.25*bonus(u,'remedy'))*(area?.8:1))
+  const amount=Math.round(6*(1+.22*bonus(u,'remedy'))*(area?.7:1))
   for(const v of targets){
     heal(w,u,v,amount)
     if(!area)break
@@ -89,7 +92,7 @@ export function patient(w,u){
 export function impact(w,source,v,arm,raw,ordinal,origin=source){
   if(!living(v))return
   const angle=heading(origin,v)
-  const parry=!arm.ranged&&roll(w.map.seed,source.id,ordinal,8073)<.08*bonus(v,'fence')
+  const parry=!arm.ranged&&roll(w.map.seed,source.id,ordinal,8073)<parryBonus(v.skills?.fence||0)
   if(parry||roll(w.map.seed,source.id,ordinal,7381)<blockChance(v,origin,arm,w)){
     emit(w,'block',v,{from:source.id,angle,shield:!parry,parry})
     if(!v.hero)witness(w,v,source)
@@ -100,12 +103,17 @@ export function impact(w,source,v,arm,raw,ordinal,origin=source){
     emit(w,'curse',v,{from:source.id,angle})
     return
   }
-  const crit=roll(w.map.seed,source.id,ordinal,28519)<arm.crit+(arm.mode==='shot'?.10*bonus(source,'critical'):0)
-  const power=arm.magic?.15*bonus(source,'sorcery'):arm.ranged?0:.15*bonus(source,'power')+.12*bonus(source,'fence')
-  const resist=arm.magic?Math.max(0,1-.10*bonus(v,'ward')):1
+  const critRate=Math.min(CRIT_CAP,arm.crit+(arm.mode==='shot'?.08*bonus(source,'critical'):0))
+  const crit=roll(w.map.seed,source.id,ordinal,28519)<critRate
+  const power=arm.magic?.12*bonus(source,'sorcery'):arm.ranged?0:.12*bonus(source,'power')+.10*bonus(source,'fence')
+  const resist=arm.magic?1-wardBonus(v.skills?.ward||0):1
   const pain=source.primed&&arm.key==='rapier'
-  const amount=raw*(crit?1.62:1)*(1+power)*resist*(pain?2:1)
-  const dmg=Math.min(v.hp,Math.max(0,Math.round(amount)-protection(v)-Math.round(2*aura(w,v,'prayer'))))
+  const amount=raw*(crit?1.55:1)*(1+power)*resist*(pain?1.85:1)
+  const flatArmor=protection(v)+prayerBonus(aura(w,v,'prayer'))
+  const reduced=Math.round(amount)-flatArmor
+  // Armor can stop weak glancing hits (<= flatArmor) completely only when raw <= flatArmor and < 7,
+  // otherwise heavy blows always bleed at least 20% chip damage so flat armor never creates invincibility.
+  const dmg=Math.min(v.hp,reduced>0?reduced:(amount<=flatArmor&&raw<=6?0:Math.max(1,Math.round(amount*.2))))
   if(!dmg){
     emit(w,'block',v,{from:source.id,angle,shield:false})
     if(!v.hero)witness(w,v,source)
@@ -113,18 +121,18 @@ export function impact(w,source,v,arm,raw,ordinal,origin=source){
   }
   const fraction=dmg/v.hp
   const pressure=fraction*arm.impact
-  const shock=arm.magic?bonus(source,'shock'):0
-  const stun=pressure>=.53||roll(w.map.seed,source.id,ordinal,13271)<.12*shock
-  const interrupt=stun||pressure>=.245
+  const shockRank=arm.magic?(source.skills?.shock||0):0
+  const stun=pressure>=.58||roll(w.map.seed,source.id,ordinal,13271)<shockChance(shockRank)
+  const interrupt=stun||pressure>=.28
   const before=v.ready
-  v.ready=Math.max(0,before-pressure*116)
+  v.ready=Math.max(0,before-pressure*110)
   v.lost+=before-v.ready
-  if(pressure>=.022)v.snareUntil=w.tick+Math.min(11,2+Math.round(pressure*21))
+  if(pressure>=.025)v.snareUntil=w.tick+Math.min(11,2+Math.round(pressure*20))
   if(interrupt){
     v.attack=null
     v.pauseUntil=w.tick+3
     if(stun){
-      const duration=Math.min(20,8+Math.round(pressure*9))*(1+.18*shock+.25*bonus(source,'daze'))
+      const duration=Math.min(18,7+Math.round(pressure*8))*(1+.15*bonus(source,'shock')+.20*bonus(source,'daze'))
       v.stunUntil=Math.max(v.stunUntil,w.tick+Math.round(duration))
     }
   }
@@ -147,7 +155,7 @@ export function impact(w,source,v,arm,raw,ordinal,origin=source){
       w.kills++;v.loot=drops(v)
       for(const h of w.heroes)if(living(h)&&h.profile==='lady'&&(h===source||dist(h,v)<=185)){
         const before=h.hp
-        h.hp=Math.min(h.type.hp,h.hp+Math.round(h.type.hp*(.08+.04*bonus(h,'feast'))))
+        h.hp=Math.min(h.type.hp,h.hp+Math.round(h.type.hp*feastRatio(h.skills.feast||0)))
         v.consumed=true
         emit(w,'heal',h,{from:v.id,amount:h.hp-before,feast:true})
       }
@@ -162,7 +170,7 @@ export function resolve(w,u){
   const v=w.actors[a.id],arm=a.arm
   emit(w,'swing',u,{angle:u.angle,to:a.id,arm})
   if(!living(v)||!clearLine(u,v)||dist(u,v)>arm.range+(arm.ranged?43:16))return
-  if(arm.mode==='heal'){heal(w,u,v);return}
+  if(arm.mode==='heal'){heal(w,u,v,Math.round(7*(1+.22*bonus(u,'remedy'))));return}
   if(arm.mode==='shot'&&dist(u,v)<=REACH)return
   const secondary=arm.mode==='melee'&&u.gear.ranged
   const damage=arm.damage*(a.weak?.72:1)*(secondary?.68:1)

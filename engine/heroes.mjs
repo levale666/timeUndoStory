@@ -2,17 +2,26 @@ import {dist,clearLine} from './land.mjs'
 
 // The roster index is also the stable slot on every recording, including locked slots.
 export const ROSTER=[
- [0,1290,3200,'Кузнец','warrior',0,0,'Всю жизнь ковал плуги для соседей. Из сгоревшей кузни вынес одну дубину.',{leather:true}],
- [1,1220,3170,'Охотница','archer',0,1,'Ушла за оленем до рассвета. На обратном пути увидела над крышами чёрный дым.'],
- [2,1240,3250,'Маг-путешественник','mage',2,2,'Заметил дым с перевала и свернул с тракта к горящей деревне.'],
- [7,1164,3215,'Знахарка','healer',1,0,'Пряталась в чаще. Увидев, как трое вышли против гоблинов, вернулась с плетёной куклой.'],
- [8,1300,3290,'Староста','warrior',1,1,'Ветеран пограничных войн. Привёл подмогу и первым шагнул на пепелище.',{leather:true}],
- [9,1200,3110,'Лучник','archer',1,2,'Его изгнали из деревни прошлой зимой. Услышав набат, он взял тисовый лук.'],
- [10,1140,3270,'Стражник','guard',2,0,'Всадники короля ещё в пути. Их дозорный уже спустился к деревне.',{mail:true,shield:'kite'}],
- [11,1224,3325,'Дворянка','lady',2,1,'На туфлях ни пылинки. Никто не видал, откуда она пришла и куда делись мёртвые.']
+ [0,1290,3200,'Кузнец','warrior',0,0,'Бранор Керн всю жизнь ковал плуги для соседей. Из сгоревшей кузни он вынес только тяжёлую дубину и клятву не отдавать деревню.',{leather:true}],
+ [1,1220,3170,'Охотница','archer',0,1,'Эйра Олден ушла за оленем ещё до рассвета. Вернувшись с холмов, она увидела над крышами чёрный дым и взялась за пращу.'],
+ [2,1240,3250,'Маг-путешественник','mage',2,2,'Элдрен Вельран заметил зарево с горного перевала и свернул с тракта к горящей деревне с посохом в руке.'],
+ [7,1164,3215,'Знахарка','healer',1,0,'Морвен Хольт пережидала налёт в чаще. Увидев, как односельчане дали отпор гоблинам, она вышла с плетёной куклой.'],
+ [8,1300,3290,'Староста','warrior',1,1,'Альдрик Брант — ветеран пограничных войн. Он собрал уцелевших и первым шагнул обратно на пепелище.',{leather:true}],
+ [9,1200,3110,'Лучник','archer',1,2,'Кирана Рида изгнали из деревни прошлой зимой. Услышав набат, он всё равно вернулся со своим тисовым луком.'],
+ [10,1140,3270,'Стражник','guard',2,0,'Роланд Вальден — дозорный королевских всадников. Его отряд ещё в пути, но сам он уже спустился к деревне.',{mail:true,shield:'kite'}],
+ [11,1224,3325,'Дворянка','lady',2,1,'На туфлях Изольды де Вальмор нет ни пылинки. Никто не видал, откуда она пришла — и куда после боя делись мёртвые.']
 ].map(([kind,x,y,name,profile,art,panel,bio,gear={}])=>({kind,x,y,name,profile,art,panel,bio,gear}))
 
-// Static, non-random unlock conditions for every hero slot (30 ticks = 1 second).
+// Fixed canonical names for every hero in Russian and English.
+export const HERO_NAMES={
+  ru:['Бранор Керн','Эйра Олден','Элдрен Вельран','Морвен Хольт','Альдрик Брант','Киран Рид','Роланд Вальден','Изольда де Вальмор'],
+  en:['Branor Kern','Eira Olden','Eldren Velran','Morwen Holt','Aldrik Brant','Kiran Reed','Roland Walden','Isolde de Valmore']
+}
+export function namesFor(_seed=0,lang='ru'){
+  return (HERO_NAMES[lang==='en'?'en':'ru']||HERO_NAMES.ru).slice()
+}
+
+// Static default unlock conditions (also overridden per chapter in campaign.mjs).
 export const UNLOCKS=[
   {id:0,type:'start'},
   {id:1,type:'start'},
@@ -23,28 +32,43 @@ export const UNLOCKS=[
   {id:6,type:'killsAndTime',kills:7,ticks:60*30,pct:35},
   {id:7,type:'killsAndTime',kills:12,ticks:120*30,pct:60}
 ]
+export function chapterRules(story){
+  return story?.unlockRules||UNLOCKS
+}
+export function isAllowed(story,id){
+  if(story?.fallenBefore?.[id])return false
+  if(Array.isArray(story?.allowed))return Boolean(story.allowed[id])
+  return true
+}
 export function isUnlocked(story,id){
-  if(Array.isArray(story.unlocked)){
+  if(!isAllowed(story,id))return false
+  if(Array.isArray(story?.unlocked)){
     if(story.unlocked[id])return true
     const count=story.unlocked.filter(Boolean).length
     if((story.pool||0)>count&&id<story.pool)return true
     return false
   }
-  return id<(story.pool??3)
+  return id<(story?.pool??3)
 }
 export function unlockedList(story){
   return ROSTER.map((_,i)=>i).filter(i=>isUnlocked(story,i))
 }
 export function meetsUnlock(rule,{deaths=0,kills=0,ticks=0}){
-  if(!rule||rule.type==='start')return true
+  if(!rule)return false
+  if(rule.type==='locked')return false
+  if(rule.type==='start')return true
   if(rule.type==='deathOrTime')return deaths>=rule.deaths||ticks>=rule.ticks
   if(rule.type==='kills')return kills>=rule.kills
   if(rule.type==='deathOrKillsTime')return deaths>=rule.deaths||(ticks>=rule.ticks&&kills>=rule.kills)
   if(rule.type==='killsAndTime')return kills>=rule.kills&&ticks>=rule.ticks
   return false
 }
-export function evaluateUnlocks(prevUnlocked,stats){
-  return ROSTER.map((_,i)=>Boolean(prevUnlocked?.[i])||meetsUnlock(UNLOCKS[i],stats))
+export function evaluateUnlocks(prevUnlocked,stats,rules=UNLOCKS,allowed=null,fallenBefore=null){
+  return ROSTER.map((_,i)=>{
+    if(fallenBefore?.[i])return false
+    if(allowed&&!allowed[i])return false
+    return Boolean(prevUnlocked?.[i])||meetsUnlock(rules[i],stats)
+  })
 }
 export function normalizeStory(saved){
   if(!saved)return saved
@@ -58,6 +82,7 @@ export function normalizeStory(saved){
   const prevCount=prevBase.filter(Boolean).length
   return {
     ...saved,
+    names:namesFor(saved.map?.seed||0,'ru'),
     unlocked:base,
     previousUnlocked:prevBase,
     pool:Math.max(count,saved.pool||0),
@@ -76,126 +101,65 @@ export function partyOrder(story){
     fallen(a)-fallen(b)||time(a)-time(b)||a-b)
 }
 
-// Villagers share a pool of family names. Travellers and the royal retinue
-// have their own naming traditions. The keys are model kinds, not roster slots.
-const givenNames={
-  ru:{
-    0:'Бренн Торвен Олрик Гаррик Келдар Гуннар Хальвар Годрик Рунар Бранор',
-    1:'Эйра Ильва Рианна Лиора Нерис Элинн Айла Руна Фрея Энья',
-    2:'Элдрен Маэлор Каэрис Элир Ансельм Сайрен Алерон Лориан Эразен Эстир',
-    7:'Морвен Ровена Эдит Ренна Эльсбет Бригит Мейра Хильда Мойра Орла',
-    8:'Альдрик Освин Хадрен Вульфред Эдмар Тормунд Ульф Эдрик Рагнальд Вальтер',
-    9:'Киран Даррен Рейнар Финн Лоркан Каэл Гленн Эйдан Корвин Тирен',
-    10:'Годфрид Аларик Роланд Эйрик Райнер Балдуин Арно Герхард Рейнольд Леофрик',
-    11:'Изольда Селеста Летиция Элеонора Элиза Виола Лианор Одетта Эвелина Сибилла'
-  },
-  en:{
-    0:'Brenn Torven Olrik Garrik Keldar Gunnar Halvar Godrik Runar Branor',
-    1:'Eira Ylva Rianna Liora Neris Elinn Ayla Runa Freya Enya',
-    2:'Eldren Maelor Kaeris Elir Anselm Sairen Aleron Lorian Erazen Estir',
-    7:'Morwen Rowena Edith Renna Elsbet Brigit Meira Hilda Moira Orla',
-    8:'Aldrik Oswin Hadren Wulfred Edmar Tormund Ulf Edrik Ragnald Walter',
-    9:'Kiran Darren Reynar Finn Lorcan Kael Glenn Aidan Corvin Tiren',
-    10:'Godfrid Alarik Roland Eirik Rainer Baldwin Arno Gerhard Reynold Leofric',
-    11:'Isolde Celeste Leticia Eleanor Eliza Viola Lianor Odette Evelina Sybilla'
-  }
-}
-const houses={
-  ru:{
-    2:'Вельран Меридор Сильвар Ортис Эльмарис Арвель Илларен Вейлар Тальвер Эннерис',
-    10:'Вальден Хартвик Фалькен Бернхольт Греймарк Ротвальд Шталь Вестен Эберн Хольм',
-    11:'Вальмор Ровель Монтрей Варенн Беллар Лаваль Рошен Аркур Корвейн Саврель'
-  },
-  en:{
-    2:'Velran Meridor Silvar Ortis Elmaris Arvel Illaren Veilar Talver Enneris',
-    10:'Walden Hartwik Falken Bernholt Greymark Rotwald Stahl Westen Ebern Holm',
-    11:'Valmore Rovel Montrey Varenne Bellar Laval Roshen Arcour Corvain Savrel'
-  }
-}
-const localNames={
-  ru:'Харрок Керн Торн Вейр Фенн Рид Брант Эшфорд Хольт Кроу Фаррен Дейл Морн Линн Роуэн Гарт Олден Вейл Элм Ривен Рунвик Грейн',
-  en:'Harrok Kern Thorn Weir Fenn Reed Brant Ashford Holt Crow Farren Dale Morn Lynn Rowan Garth Olden Vale Elm Riven Runvik Grain'
-}
-export function namesFor(seed,lang='ru'){
-  // Always select indices from the canonical Russian lists so switching
-  // language keeps the exact same deterministic hero identity and rolls.
-  let n=(seed^0x7bb11f5e)>>>0
-  function pickIndex(len){
-    n=(n+0x6d2b79f5)>>>0
-    let t=Math.imul(n^(n>>>15),n|1)
-    t^=t+Math.imul(t^(t>>>7),t|61)
-    return Math.floor(((t^(t>>>14))>>>0)/4294967296*len)
-  }
-  const locale=lang==='en'?'en':'ru'
-  const localRu=localNames.ru.split(' ')
-  const localOut=localNames[locale].split(' ')
-  const avail=localRu.map((_,i)=>i)
-  return ROSTER.map(({kind})=>{
-    const ruG=givenNames.ru[kind].split(' ')
-    const outG=givenNames[locale][kind].split(' ')
-    const gi=pickIndex(ruG.length)
-    const givenRu=ruG[gi],givenOut=outG[gi]
-    let familyOut
-    if(houses.ru[kind]){
-      const ruH=houses.ru[kind].split(' ')
-      const outH=houses[locale][kind].split(' ')
-      const pool=ruH.map((_,i)=>i).filter(i=>ruH[i][0]!==givenRu[0])
-      familyOut=outH[pool[pickIndex(pool.length)]]
-    }else{
-      const pool=avail.filter(i=>localRu[i][0]!==givenRu[0])
-      const chosen=pool[pickIndex(pool.length)]
-      avail.splice(avail.indexOf(chosen),1)
-      familyOut=localOut[chosen]
-    }
-    const particle=kind===11?(locale==='en'?' de ':' де '):' '
-    return givenOut+particle+familyOut
-  })
-}
+export const HP_STEP=10, AURA=285, XP_RADIUS=460
+export const xpNeeded=level=>Math.max(2,level*2)
 
-export const HP_STEP=10, AURA=285
-// Scale once from base values. Marginal return per rank is 1, 1.5, 2, ...
-export const curve=n=>n*(n+3)/4
-export const bonus=(u,key)=>curve(u.skills?.[key]||0)
-export const healRadius=n=>n?190+30*curve(n):285
-export const cooldown=n=>Math.max(30,Math.round(30*(8-.6*curve(n-1))))
-const pct=(n,k)=>String(Math.round(curve(n)*k*10)/10).replace('.',',')+'%'
+// Diminishing returns: rank 1 = 1.00, rank 2 = 1.60, rank 3 = 2.00, rank 4 = 2.29, rank 5 = 2.50, asymptote < 4.
+export const curve=n=>n>0?4*n/(n+3):0
+export const bonus=(u,key)=>curve(u?.skills?.[key]||0)
+export const BLOCK_CAP={shot:.78,melee:.55,magic:.38}
+export const PARRY_CAP=.35, WARD_CAP=.45, SHOCK_CAP=.40, CRIT_CAP=.55
+export const wallBonus=n=>Math.min(.15,.05*curve(n))
+export const parryBonus=n=>Math.min(PARRY_CAP,.07*curve(n))
+export const wardBonus=n=>Math.min(WARD_CAP,.10*curve(n))
+export const shockChance=n=>Math.min(SHOCK_CAP,.10*curve(n))
+export const leadBonus=n=>Math.min(.32,.12*curve(n))
+export const prayerBonus=n=>Math.min(4,Math.round(1.5*curve(n)))
+export const feastRatio=n=>.06+.03*curve(n)
+export const healRadius=n=>n?165+25*curve(n):285
+export const cooldown=n=>Math.max(90,Math.round(30*(9-.9*curve(n-1))))
+
+const pct=(v)=>String(Math.round(v*1000)/10).replace('.',',')+'%'
 export const paths={
  warrior:[
-  ['power','Сила удара',n=>'Урон в ближнем бою +'+pct(n,15)],
+  ['power','Сила удара',n=>'Урон в ближнем бою +'+pct(.12*curve(n))],
   ['armor','Защита',n=>'Поглощение ещё '+Math.round(2*curve(n))+' ед. за удар'],
-  ['lead','Лидерство',n=>'Частота атак союзников рядом +'+pct(n,16)]],
+  ['lead','Лидерство',n=>'Частота атак союзников рядом +'+pct(leadBonus(n))]],
  archer:[
-  ['critical','Меткий выстрел',n=>'Шанс критического выстрела +'+pct(n,10)],
-  ['reach','Дальнобойность',n=>'Дальность выстрела +'+pct(n,10)+' от базы'],
-  ['stride','Лёгкий шаг',n=>'Скорость движения +'+pct(n,8)]],
+  ['critical','Меткий выстрел',n=>'Шанс критического выстрела +'+pct(.08*curve(n))],
+  ['reach','Дальнобойность',n=>'Дальность выстрела +'+pct(.08*curve(n))+' от базы'],
+  ['stride','Лёгкий шаг',n=>'Скорость движения +'+pct(.07*curve(n))]],
  mage:[
-  ['sorcery','Разрушение',n=>'Урон заклинаний +'+pct(n,15)],
-  ['shock','Оглушение',n=>'Доп. шанс +'+(curve(n)*12>=100?'100%':pct(n,12))+' · длительность +'+pct(n,18)],
-  ['ward','Защита от магии',n=>'Поглощение '+pct(n,10)+' магического урона']],
+  ['sorcery','Разрушение',n=>'Урон заклинаний +'+pct(.12*curve(n))],
+  ['shock','Оглушение',n=>'Доп. шанс +'+pct(shockChance(n))+' · длительность +'+pct(.15*curve(n))],
+  ['ward','Защита от магии',n=>'Поглощение '+pct(wardBonus(n))+' магического урона']],
  healer:[
-  ['remedy','Сила лечения',n=>'Сила лечения +'+pct(n,25)],
-  ['grove','Массовое лечение',n=>'80% каждому союзнику в радиусе '+Math.round(healRadius(n))],
-  ['prayer','Молитва древу',n=>'Защита союзников рядом +'+Math.round(2*curve(n))]],
+  ['remedy','Сила лечения',n=>'Сила лечения +'+pct(.22*curve(n))],
+  ['grove','Массовое лечение',n=>'70% каждому союзнику в радиусе '+Math.round(healRadius(n))],
+  ['prayer','Молитва древу',n=>'Защита союзников рядом +'+prayerBonus(n)]],
  guard:[
-  ['speed','Быстрое копьё',n=>'Частота ударов +'+pct(n,14)],
-  ['daze','Тяжёлый удар',n=>'Длительность оглушения +'+pct(n,25)],
-  ['wall','Строй щитов',n=>'Шанс блока щитом рядом +'+pct(n,4)]],
+  ['speed','Быстрое копьё',n=>'Частота ударов +'+pct(.12*curve(n))],
+  ['daze','Тяжёлый удар',n=>'Длительность оглушения +'+pct(.20*curve(n))],
+  ['wall','Строй щитов',n=>'Шанс блока щитом рядом +'+pct(wallBonus(n))]],
  lady:[
-  ['feast','Каннибализм',n=>'Восстановление '+(8+4*curve(n))+'% здоровья'],
-  ['pain','Истязание',n=>'×2 урон · 20% себе · откат '+(cooldown(n)/30).toFixed(1).replace('.',',')+' с'],
-  ['fence','Фехтование',n=>'Урон +'+pct(n,12)+' · парирование +'+pct(n,8)]]
+  ['feast','Каннибализм',n=>'Восстановление '+pct(feastRatio(n))+' здоровья'],
+  ['pain','Истязание',n=>'×1,85 урон · 20% себе · откат '+(cooldown(n)/30).toFixed(1).replace('.',',')+' с'],
+  ['fence','Фехтование',n=>'Урон +'+pct(.10*curve(n))+' · парирование +'+pct(parryBonus(n))]]
 }
+
+// Strongest single aura per faction (no infinite stacking).
 export function aura(w,u,key){
-  if(!u.hero)return 0
-  let total=0
-  for(const h of w.heroes)if(h?.skills[key]&&!h.dead&&!h.frozen&&(h!==u||key!=='lead')&&dist(h,u)<=AURA)
-    total+=bonus(h,key)
-  return total
+  const list=u.hero?w.heroes:w.enemies
+  let best=0
+  for(const h of list)if(h?.skills?.[key]&&!h.dead&&!h.frozen&&(h!==u||key!=='lead')&&dist(h,u)<=AURA){
+    best=Math.max(best,h.skills[key])
+  }
+  return best
 }
 export function award(w,g){
   for(const h of w.heroes)if(h&&!h.dead&&!h.frozen&&
-    (h.id===g.killer||dist(h,g)<=310&&clearLine(h,g))){
-    if(++h.xp>=h.level){
+    (h.id===g.killer||dist(h,g)<=XP_RADIUS)){
+    if(++h.xp>=xpNeeded(h.level)){
       h.xp=0;h.level++
       h.type.hp+=HP_STEP
     }
@@ -207,20 +171,24 @@ function pick(w,h,branch){
   h.build.push({tick:w.tick,branch})
 }
 // Reapply a choice only after both its original tick and its XP threshold.
-// A newly earned point on an echo waits for that character to be selected.
+// Carried-over levels are already baked into baseLevel/baseSkills.
 export function progress(w){
   for(const h of w.heroes)if(h&&!h.frozen&&!h.dead){
     const old=w.previous[h.id]?.build
-    while(h.build.length<h.level-1&&old?.[h.build.length]?.tick<=w.tick){
+    const earned=h.level-(h.baseLevel||1)
+    while(h.build.length<earned&&old?.[h.build.length]?.tick<=w.tick){
       pick(w,h,old[h.build.length].branch)
     }
   }
-  w.pending=!w.finished&&!w.keepAfterDeath&&w.tick>=w.resume&&w.player.build.length<w.player.level-1
+  const p=w.player
+  const earned=p.level-(p.baseLevel||1)
+  w.pending=!w.finished&&!w.keepAfterDeath&&w.tick>=w.resume&&p.build.length<earned
 }
 export function learn(w,branch){
   if(!w.pending||!Number.isInteger(branch)||branch<0||branch>2)return false
   pick(w,w.player,branch)
-  w.pending=w.player.build.length<w.player.level-1
+  const earned=w.player.level-(w.player.baseLevel||1)
+  w.pending=w.player.build.length<earned
   return true
 }
 export function prime(w,u,request){
