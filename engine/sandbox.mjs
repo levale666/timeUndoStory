@@ -9,20 +9,60 @@ import {HP_STEP,skillBranchesFor} from './heroes.mjs'
 
 function nextSeed(s){return (Math.imul((s>>>0)||1,1664525)+1013904223)>>>0}
 
-const FEMALE_PORTRAITS=new Set([4,6])
+// Atlas rows run in pairs (men, women), ten columns each.
+const PORTRAIT_VERSION=1
+const PORTRAIT_START={soldier:0,ranger:20,neophyte:40}
 
-export function createSandboxHero(baseClass,level=1,seed=Math.floor(Math.random()*4294967296),tier=1,weaponCat=null,portraitOverride=null){
+function pickPortrait(cls,seed,counts,gender=null){
+  const start=PORTRAIT_START[cls]+(gender==='f'?10:0)
+  const size=gender?10:20
+  const offset=((seed^(seed>>>16))>>>0)%size
+  let best=start+offset
+  if(!counts)return best
+  for(let i=1;i<size;i++){
+    const id=start+(offset+i)%size
+    if(counts[id]<counts[best])best=id
+  }
+  counts[best]++
+  return best
+}
+
+function portraitCounts(roster){
+  const counts=Array(60).fill(0)
+  for(const hero of roster)counts[hero.portrait]++
+  return counts
+}
+
+export function migrateSandboxPortraits(sb){
+  if(sb.portraitVersion===PORTRAIT_VERSION)return false
+  const counts=portraitCounts([])
+  const byUid=new Map()
+  function update(hero){
+    if(hero.uid&&byUid.has(hero.uid)){
+      hero.portrait=byUid.get(hero.uid)
+      return
+    }
+    // In legacy saves the name was generated from the original portrait,
+    // even when a promotion showed a different face in the UI.
+    const gender=hero.portrait===4||hero.portrait===6?'f':'m'
+    const seed=Number(hero.uid?.split('_')[1])||nextSeed(byUid.size+1)
+    hero.portrait=pickPortrait(hero.baseClass,seed,counts,gender)
+    if(hero.uid)byUid.set(hero.uid,hero.portrait)
+  }
+  for(const hero of sb.roster)update(hero)
+  for(const offer of sb.tavern||[])update(offer.hero)
+  for(const level of Object.values(sb.levels||{})){
+    for(const hero of level.story?.roster||[])update(hero)
+  }
+  sb.portraitVersion=PORTRAIT_VERSION
+  return true
+}
+
+export function createSandboxHero(baseClass,level=1,seed=Math.floor(Math.random()*4294967296),tier=1,weaponCat=null,counts=null){
   const spec=BASE_CLASSES[baseClass]||BASE_CLASSES.soldier
   const cat=weaponCat||spec.startCat
-  const pList=spec.portraits
-  let portrait=portraitOverride!==null?portraitOverride:pList[(seed>>>4)%pList.length]
-  if(portraitOverride===null){
-    if(cat==='healer')portrait=6
-    else if(cat==='buffer')portrait=7
-    else if(cat==='battleMage')portrait=5
-    else if(cat==='thrown')portrait=4
-  }
-  const gender=FEMALE_PORTRAITS.has(portrait)?'f':'m'
+  const portrait=pickPortrait(spec.id,seed,counts)
+  const gender=portrait%20>=10?'f':'m'
   const names=generateHeroNamePair(seed,gender,spec.id)
   const weapon=makeWeaponItem(cat,Math.max(1,Math.min(9,tier)))
   const startWeight=preferredWeightsFor({baseClass:spec.id,weapon})[0]||spec.preferredWeight
@@ -49,12 +89,12 @@ export function heroUnitKind(hero){
   return BASE_CLASSES[hero.baseClass]?.unitKind??0
 }
 export function heroPortraitIndex(hero){
-  if(hero.subclass&&SUBCLASSES[hero.subclass])return SUBCLASSES[hero.subclass].portrait
   return hero.portrait??0
 }
 
 export function rollTavern(sb){
   const list=[]
+  const counts=portraitCounts(sb.roster)
   let s=nextSeed(sb.seed^(sb.highestCleared*7919+sb.roster.length*131))
   const classes=['soldier','ranger','neophyte']
   for(let i=0;i<6;i++){
@@ -64,7 +104,7 @@ export function rollTavern(sb){
     const wCat=cats[(s>>>5)%cats.length]
     const hLvl=Math.max(1,Math.min(Math.max(1,sb.highestCleared),1+Math.floor(s%Math.max(1,Math.ceil((sb.highestCleared+1)/2)))))
     const tier=Math.max(1,Math.min(9,Math.ceil(hLvl/2)))
-    const candidate=createSandboxHero(cls,hLvl,s,tier,wCat)
+    const candidate=createSandboxHero(cls,hLvl,s,tier,wCat,counts)
     const cost=Math.round((50+hLvl*30+(tier-1)*20)/10)*10
     list.push({id:`tav_${i}_${s}`,hero:candidate,cost})
   }
@@ -184,10 +224,11 @@ export function rollShop(sb){
 
 export function emptySandbox(seed=Math.floor(Math.random()*4294967296)){
   let s=seed>>>0||12345
-  const h0=createSandboxHero('soldier',1,s=nextSeed(s),1,'swordShield',0)
-  const h1=createSandboxHero('ranger',1,s=nextSeed(s),1,'bow',2)
-  const h2=createSandboxHero('neophyte',1,s=nextSeed(s),1,'battleMage',6)
+  const h0=createSandboxHero('soldier',1,s=nextSeed(s))
+  const h1=createSandboxHero('ranger',1,s=nextSeed(s))
+  const h2=createSandboxHero('neophyte',1,s=nextSeed(s))
   const sb={
+    portraitVersion:PORTRAIT_VERSION,
     seed:s,
     gold:120,
     highestCleared:0,
@@ -412,7 +453,7 @@ export function applySandboxVictory(sb,wonStory){
   if(meta.archetype==='recruit'){
     sb.seed=nextSeed(sb.seed^level*919)
     const cls=['soldier','ranger','neophyte'][sb.seed%3]
-    recruited=createSandboxHero(cls,level,sb.seed,Math.max(1,Math.min(9,meta.tier||1)))
+    recruited=createSandboxHero(cls,level,sb.seed,Math.max(1,Math.min(9,meta.tier||1)),null,portraitCounts(sb.roster))
     recruited.deployed=false
     sb.roster.push(recruited)
   }

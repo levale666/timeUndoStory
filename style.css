@@ -495,8 +495,12 @@ h2{text-transform:uppercase;letter-spacing:.06em;color:var(--light);font-size:cl
 /* v0.1.3.9: Fluid viewport-scaled Sandbox Camp UI (--su scales cleanly from 768p to 1080p, 2K 1440p, and 4K 2160p!) */
 .sandbox-cta{border-color:#d8aa58;background:linear-gradient(180deg,#302414ef,#17130df5)}
 .sandbox-cta svg{color:#ffdf8c}
-.card.sb-art .art{background-size:400% 200%!important;background-position:var(--pos) var(--posy,0%)!important}
-.avatar.sb-art{background-size:400% auto!important;background-position:var(--pos) var(--posy-av,4%)!important}
+/* Keep the atlas tile at 3:4 even inside square HUD icons and tall battle cards. */
+.card.sb-art .art,.avatar.sb-art,#branchFallen .mini-avatar.sb-art,.r-art.sb-art{background:none;overflow:hidden}
+.card.sb-art .art:before,.avatar.sb-art:before,.mini-avatar.sb-art:before,.r-art.sb-art:before{content:"";display:block;width:100%;aspect-ratio:3/4}
+.card.sb-art .art:after{z-index:0}
+.card.sb-art .class{max-width:90%;text-wrap:balance;overflow-wrap:anywhere}
+.sb-port,.card.sb-art .art:before,.avatar.sb-art:before,.mini-avatar.sb-art:before,.r-art.sb-art:before{background:url(assets/sandbox-faces.webp) var(--face) / 1000% 600% no-repeat}
 #menu[data-size=huge] #party{width:min(94vw,calc(140 * var(--su)));gap:calc(1.2 * var(--su));max-height:56vh;overflow-y:auto;padding:calc(.7 * var(--su))}
 #menu[data-size=huge] .card{width:calc(18 * var(--su));height:calc(24 * var(--su))}
 #menu[data-size=huge] .insignia,#menu[data-size=huge] .crest{display:none}
@@ -563,7 +567,7 @@ h2{text-transform:uppercase;letter-spacing:.06em;color:var(--light);font-size:cl
 
 /* Framed 3:4 portraits with sleek overlaid level badge */
 .sb-port-wrap{position:relative;flex-shrink:0;display:inline-flex}
-.sb-port{background-image:url(assets/sandbox-portraits.webp);background-size:400% 200%;background-position:var(--pos) var(--posy);background-repeat:no-repeat;border:1px solid rgba(224,180,104,.65);border-radius:9px;flex-shrink:0;box-shadow:0 4px 12px rgba(0,0,0,.55)}
+.sb-port{border:1px solid rgba(224,180,104,.65);border-radius:9px;flex-shrink:0;box-shadow:0 4px 12px rgba(0,0,0,.55)}
 .sb-port.sm{width:calc(5.6 * var(--su));height:calc(7.5 * var(--su))}
 .sb-port.md{width:calc(7.6 * var(--su));height:calc(10.1 * var(--su))}
 .sb-port.lg{width:calc(11.4 * var(--su));height:calc(15.2 * var(--su));border-width:2px;border-radius:11px}

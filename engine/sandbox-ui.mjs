@@ -1,4 +1,4 @@
-// Sandbox Camp UI renderer (v0.1.3.13):
+// Sandbox Camp UI renderer:
 // Modern dark-fantasy tactical RPG interface:
 // - Clean color language: Gold border = Native class item, Emerald badge/border = Upgrade
 // - Free interactive Talent allocation & respec right in the Hero Sheet
@@ -54,9 +54,12 @@ function iconImgHtml(item,fallbackSlot=null,isNative=false){
   return `<div class="sb-ico-wrap">${img}${star}</div>`
 }
 
-export function sandboxPortraitStyle(idx){
-  const col=(idx||0)%4,row=Math.floor(((idx||0)%8)/4)
-  return `--pos:${col*(100/3)}%;--posy:${row*100}%`
+export function sandboxPortraitPosition(idx){
+  const id=Number.isInteger(idx)&&idx>=0&&idx<60?idx:0
+  return `${id%10*100/9}% ${Math.floor(id/10)*20}%`
+}
+function sandboxPortraitStyle(idx){
+  return '--face:'+sandboxPortraitPosition(idx)
 }
 export function itemName(item){
   return getLang()==='ru'?(item.nameRu||item.nameEn||''):(item.nameEn||item.nameRu||'')
@@ -692,7 +695,8 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onOpenS
     promoteUid=uid
     const lang=getLang()
     const base=BASE_CLASSES[h.baseClass]
-    $('#promoteTitle').textContent=tSb('promoteTitle')
+    $('#promoteHero').style.setProperty('--face',sandboxPortraitPosition(heroPortraitIndex(h)))
+    $('#promoteTitle').textContent=tSb('promoteTitle')+' · '+h.names[lang]
     $('#promoteSub').textContent=tSb('promoteSub')
     $('#promoteClose').textContent=t('close')
     const grid=$('#promoteGrid')
@@ -700,7 +704,7 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onOpenS
     for(const subId of base.subclasses){
       const sub=SUBCLASSES[subId]
       const card=document.createElement('div');card.className='prom-card'
-      card.innerHTML=`<div class="sb-port lg" style="${sandboxPortraitStyle(sub.portrait)}"></div>`+
+      card.innerHTML=`<img class="sb-ico high" src="${iconUrl(sub.icon)}" alt="">`+
         `<h3>${esc(lang==='ru'?sub.ru:sub.en)}</h3>`+
         `<p>${esc(lang==='ru'?sub.descRu:sub.descEn)}</p>`
       const btn=document.createElement('button');btn.type='button';btn.className='primary'

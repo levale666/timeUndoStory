@@ -201,7 +201,6 @@ export const BASE_CLASSES={
     id:'soldier',preferredWeight:'heavy',preferredBranch:'melee',
     unitKind:0,hp:128,speed:226,size:.85,
     startCat:'swordShield',
-    portraits:[0,1],
     en:'Soldier',ru:'Солдат',
     subclasses:['sentinel','berserker','duelist'],
     skills:[
@@ -214,7 +213,6 @@ export const BASE_CLASSES={
     id:'ranger',preferredWeight:'leather',preferredBranch:'ranged',
     unitKind:1,hp:94,speed:238,size:.81,
     startCat:'bow',
-    portraits:[2,3,4],
     en:'Ranger',ru:'Стрелок',
     subclasses:['marksman','siege','skirmisher'],
     skills:[
@@ -227,7 +225,6 @@ export const BASE_CLASSES={
     id:'neophyte',preferredWeight:'cloth',preferredBranch:'magic',
     unitKind:2,hp:88,speed:228,size:.81,
     startCat:'battleMage',
-    portraits:[5,6,7],
     en:'Neophyte',ru:'Неофит',
     subclasses:['archmage','priest','warden'],
     skills:[
@@ -285,7 +282,7 @@ export function sandboxHeroProfile(hero){
 export const SUBCLASSES={
   // Soldier promotions (Lv. 10)
   sentinel:{
-    id:'sentinel',base:'soldier',unitKind:10,portrait:0,
+    id:'sentinel',base:'soldier',unitKind:10,icon:'kite',
     en:'Sentinel',ru:'Страж',
     descEn:'Shield Wall & Spear Mastery — bonus block, stun duration, and team shield aura.',
     descRu:'Строй щитов и мастерство копья — бонус блока, оглушения и аура щитов для отряда.',
@@ -293,7 +290,7 @@ export const SUBCLASSES={
     extraSkill:['wall','Shield Wall','Строй щитов']
   },
   berserker:{
-    id:'berserker',base:'soldier',unitKind:8,portrait:1,
+    id:'berserker',base:'soldier',unitKind:8,icon:'greatsword',
     en:'Berserker',ru:'Берсерк',
     descEn:'Two-Handed Fury — massive melee power, faster swings, and heavier cleave.',
     descRu:'Ярость двуручника — мощный урон в ближнем бою, ускоренные удары и сильный размах.',
@@ -301,7 +298,7 @@ export const SUBCLASSES={
     extraSkill:['speed','Fury Swing','Яростный взмах']
   },
   duelist:{
-    id:'duelist',base:'soldier',unitKind:11,portrait:4,
+    id:'duelist',base:'soldier',unitKind:11,icon:'sword',
     en:'Duelist',ru:'Дуэлянт',
     descEn:'Fencing, Torment & Feast — parry incoming blows, trigger Torment (Q), heal on kills.',
     descRu:'Фехтование, Истязание (Q) и Жатва — парирование ударов, мощный выпад и отхил за убийства.',
@@ -310,7 +307,7 @@ export const SUBCLASSES={
   },
   // Ranger promotions (Lv. 10)
   marksman:{
-    id:'marksman',base:'ranger',unitKind:9,portrait:2,
+    id:'marksman',base:'ranger',unitKind:9,icon:'longbow',
     en:'Marksman',ru:'Снайпер',
     descEn:'Deadly Longbow Mastery — huge crit chance, extended range, rapid fire.',
     descRu:'Мастер лука — высокий крит, огромная дальность и высокая скорострельность.',
@@ -318,7 +315,7 @@ export const SUBCLASSES={
     extraSkill:['speed','Rapid Volley','Беглый залп']
   },
   siege:{
-    id:'siege',base:'ranger',unitKind:9,portrait:3,
+    id:'siege',base:'ranger',unitKind:9,icon:'crossbow',
     en:'Siege Arbalest',ru:'Осадный арбалетчик',
     descEn:'Armor-Piercing Bolts — heavy impact, stunning shots, ignores enemy armor.',
     descRu:'Бронебойные болты — сокрушительный удар, оглушение и пробитие брони.',
@@ -326,7 +323,7 @@ export const SUBCLASSES={
     extraSkill:['daze','Piercing Bolt','Пробивной болт']
   },
   skirmisher:{
-    id:'skirmisher',base:'ranger',unitKind:1,portrait:4,
+    id:'skirmisher',base:'ranger',unitKind:1,icon:'axe',
     en:'Skirmisher',ru:'Застрельщик',
     descEn:'Master Thrower — blistering movement speed, parry reflex, lethal close throws.',
     descRu:'Мастер метания — стремительный бег, уворот и сокрушительные броски вблизи.',
@@ -335,7 +332,7 @@ export const SUBCLASSES={
   },
   // Neophyte promotions (Lv. 10)
   archmage:{
-    id:'archmage',base:'neophyte',unitKind:2,portrait:5,
+    id:'archmage',base:'neophyte',unitKind:2,icon:'staff',
     en:'Archmage',ru:'Архимаг',
     descEn:'Destructive Sorcery — amplified spell damage and frequent shock stuns.',
     descRu:'Разрушительная магия — усиленный урон заклинаний и частые оглушения молнией.',
@@ -343,7 +340,7 @@ export const SUBCLASSES={
     extraSkill:['shock','Arcane Shock','Магический шок']
   },
   priest:{
-    id:'priest',base:'neophyte',unitKind:7,portrait:6,
+    id:'priest',base:'neophyte',unitKind:7,icon:'cross',
     en:'High Priest',ru:'Верховный жрец',
     descEn:'Mass Grove Healing — heals the whole nearby squad and shields them with Prayer.',
     descRu:'Массовое исцеление отряда и защитная Молитва древу для союзников рядом.',
@@ -351,7 +348,7 @@ export const SUBCLASSES={
     extraSkill:['grove','Mass Healing','Массовое лечение']
   },
   warden:{
-    id:'warden',base:'neophyte',unitKind:10,portrait:7,
+    id:'warden',base:'neophyte',unitKind:10,icon:'charm',
     en:'Aura Warden',ru:'Мастер аур',
     descEn:'Living Fortress — heavy armor affinity, boosts team armor, attack speed, and shield wall.',
     descRu:'Живая крепость — сродство с латами, усиливает броню, скорость атак и строй щитов отряда.',
@@ -452,6 +449,7 @@ export function evaluateItemForHero(hero,item){
 // Original atmospheric procedural name generator restored from v0.1.2.x/0.1.3.0
 // (Mulberry32 stream, class-tradition given names + noble/arcane/local houses, no initial alliteration!)
 const GIVEN_RU={
+  soldier_f:'Астрид Сигрид Ингрид Грета Хельга Гудрун Бринна Альва Тора Рагна Матильда Беата Вальда Агнес Ида'.split(' '),
   soldier_m:'Бренн Торвен Олрик Гаррик Келдар Гуннар Хальвар Годрик Рунар Бранор Альдрик Освин Хадрен Вульфред Эдмар Тормунд Ульф Эдрик Рагнальд Вальтер Годфрид Аларик Роланд Эйрик Райнер Балдуин Арно Герхард Рейнольд Леофрик'.split(' '),
   ranger_m:'Киран Даррен Рейнар Финн Лоркан Каэл Гленн Эйдан Корвин Тирен Торвен Гаррик Рунар Освин Эдрик'.split(' '),
   neophyte_m:'Элдрен Маэлор Каэрис Элир Ансельм Сайрен Алерон Лориан Эразен Эстир Годфрид Аларик Роланд Балдуин Арно'.split(' '),
@@ -459,6 +457,7 @@ const GIVEN_RU={
   neophyte_f:'Морвен Ровена Эдит Ренна Эльсбет Бригит Мейра Хильда Мойра Орла Изольда Селеста Летиция Элеонора Элиза Виола Лианор Одетта Эвелина Сибилла'.split(' ')
 }
 const GIVEN_EN={
+  soldier_f:'Astrid Sigrid Ingrid Greta Helga Gudrun Brynna Alva Thora Ragna Matilda Beata Valda Agnes Ida'.split(' '),
   soldier_m:'Brenn Torven Olrik Garrick Keldar Gunnar Halvar Godrik Runar Branor Aldrik Oswin Hadren Wulfred Edmar Tormund Ulf Edric Ragnald Walter Godfrid Alaric Roland Eirik Rainer Baldwin Arno Gerhard Reynold Leofric'.split(' '),
   ranger_m:'Kiran Darren Reynar Finn Lorcan Kael Glenn Aidan Corvin Tiren Torven Garrick Runar Oswin Edric'.split(' '),
   neophyte_m:'Eldren Maelor Kaeris Elir Anselm Syren Aleron Lorian Erazen Estir Godfrid Alaric Roland Baldwin Arno'.split(' '),
@@ -488,7 +487,7 @@ export function generateHeroNamePair(seed,gender=null,baseClass=null){
   }
   const g=gender||(nextInt(2)===0?'m':'f')
   const cls=baseClass||(g==='f'?'neophyte':'soldier')
-  const poolKey=g==='f'?(cls==='ranger'?'ranger_f':'neophyte_f'):(cls==='ranger'?'ranger_m':cls==='neophyte'?'neophyte_m':'soldier_m')
+  const poolKey=cls+'_'+g
   const gIdx=nextInt(GIVEN_RU[poolKey].length)
   const givenRu=GIVEN_RU[poolKey][gIdx],givenEn=GIVEN_EN[poolKey][gIdx]
 

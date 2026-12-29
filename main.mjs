@@ -2,8 +2,8 @@ import {skillBranchesFor,HP_STEP,UNLOCKS,xpNeeded,namesFor,partyOrder,isUnlocked
 import {CHAPTERS,chapterById,emptyCampaign,isChapterOpen,parentSnapshot,hasUpdatedParent,createChapterStory,recordChapterOutcome,migrateToCampaign,unloadStoryMap} from './engine/campaign.mjs'
 import {SANDBOX_WEAPONS} from './engine/sandbox-data.mjs'
 import {buildSandboxMap} from './engine/sandbox-map.mjs'
-import {emptySandbox,ensureSandboxLevel,rollTavern,createSandboxStory,applySandboxVictory} from './engine/sandbox.mjs'
-import {createSandboxUI,heroClassLabel} from './engine/sandbox-ui.mjs'
+import {emptySandbox,ensureSandboxLevel,rollTavern,createSandboxStory,applySandboxVictory,migrateSandboxPortraits} from './engine/sandbox.mjs'
+import {createSandboxUI,heroClassLabel,sandboxPortraitPosition} from './engine/sandbox-ui.mjs'
 import {LANGUAGES,getLang,setLang,t,tSb,tWeapon,tRole,tHeroClass,tHeroBio,tSkill,tChapterTitle,tChapterDesc,tChapterReward} from './engine/i18n.mjs'
 import {chart} from './engine/chart.mjs'
 import {HZ,ROSTER,TYPES,learn,advance,begin,canon,suspend,continueBranch,rescuersFor,clock,ground,dist,living,options,visible,unloadLand} from './engine/world.mjs'
@@ -21,8 +21,8 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.13'
-const sandboxKey='sandbox_0.1.3.13'
+const version='0.1.3.14'
+const sandboxKey='sandbox_'+version
 const UI_ZOOM_KEY='timeUndoStory.uiZoom'
 let uiZoom=1
 try{const z=Number(localStorage.getItem(UI_ZOOM_KEY));if([.85,1,1.15,1.3].includes(z))uiZoom=z}catch{}
@@ -61,7 +61,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.13','0.1.3.12','0.1.3.11','0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=[version,'0.1.3.13','0.1.3.12','0.1.3.11','0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -96,7 +96,7 @@ async function loadCampaign(){
 }
 async function loadSandbox(){
   if(!saveDB)return emptySandbox()
-  const keys=[sandboxKey,'sandbox_0.1.3.12','sandbox_0.1.3.11','sandbox_0.1.3.10','sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
+  const keys=[sandboxKey,'sandbox_0.1.3.13','sandbox_0.1.3.12','sandbox_0.1.3.11','sandbox_0.1.3.10','sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
   return new Promise(resolve=>{
     function read(idx){
       try{
@@ -104,7 +104,7 @@ async function loadSandbox(){
         req.onsuccess=()=>{
           const sb=req.result
           if(sb?.roster?.length){
-            let upgraded=idx>0
+            let upgraded=migrateSandboxPortraits(sb)||idx>0
             for(const lv of Object.values(sb.levels||{})){
               if(!lv?.map||lv.map.spawnVersion!==3){
                 lv.map=buildSandboxMap(lv.level||1,lv.seed||Math.floor(Math.random()*4294967296))
@@ -236,13 +236,8 @@ function openChapter(id,forceFresh=false){
 
 function portrait(el,i){
   if(story?.mode==='sandbox'&&story.roster?.[i]){
-    const idx=story.roster[i].portrait||0
-    const col=idx%4,row=Math.floor((idx%8)/4)
     el.classList.add('sb-art')
-    el.style.setProperty('--pos',(col*(100/3))+'%')
-    el.style.setProperty('--posy',(row*100)+'%')
-    el.style.setProperty('--posy-av',row===0?'4%':'84%')
-    el.style.setProperty('--image','url(assets/sandbox-portraits.webp)')
+    el.style.setProperty('--face',sandboxPortraitPosition(story.roster[i].portrait))
     return
   }
   el.classList.remove('sb-art')
