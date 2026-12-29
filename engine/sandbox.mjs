@@ -5,7 +5,7 @@ import {BASE_CLASSES,SUBCLASSES,WEAPON_CATS,ARMOR_SLOTS,ARMOR_WEIGHTS,PROMOTE_LE
   SANDBOX_WEAPONS,CLASS_WEAPON_CATS,sandboxWeaponKey,sandboxHeroProfile,preferredWeightsFor,heroShopTier,
   makeWeaponItem,makeArmorItem,computeArmorStats,generateHeroNamePair} from './sandbox-data.mjs'
 import {buildSandboxMap} from './sandbox-map.mjs'
-import {HP_STEP} from './heroes.mjs'
+import {HP_STEP,skillBranchesFor} from './heroes.mjs'
 
 function nextSeed(s){return (Math.imul((s>>>0)||1,1664525)+1013904223)>>>0}
 
@@ -98,14 +98,62 @@ export function shopCatalogForHero(hero){
   return {tier,weapons,armors,prefWeights}
 }
 
-export function buyCatalogItem(sb,heroUid,templateItem,cost,equipNow=true){
+export function heroTalentBudget(hero){
+  if(!hero)return {earned:0,spent:0,free:0,innate:{}}
+  const earned=Math.max(0,(hero.level||1)-1)
+  const innate=hero.subclass&&SUBCLASSES[hero.subclass]?.bonus?.skills
+    ?{...SUBCLASSES[hero.subclass].bonus.skills}:{}
+  const skills=hero.skills||{}
+  let spent=0
+  for(const [k,v] of Object.entries(skills)){
+    const base=innate[k]||0
+    if(v>base)spent+=v-base
+  }
+  return {earned,spent,free:Math.max(0,earned-spent),innate}
+}
+
+export function heroAvailableBranches(hero){
+  if(!hero)return []
+  return skillBranchesFor({profile:sandboxHeroProfile(hero),subclass:hero.subclass})
+}
+
+export function allocateHeroTalent(sb,heroUid,skillKey){
+  const hero=sb.roster.find(h=>h.uid===heroUid)
+  if(!hero)return false
+  const {free}=heroTalentBudget(hero)
+  if(free<=0)return false
+  const branches=heroAvailableBranches(hero)
+  if(!branches.some(b=>b[0]===skillKey))return false
+  hero.skills=hero.skills||{}
+  hero.skills[skillKey]=(hero.skills[skillKey]||0)+1
+  return true
+}
+
+export function resetHeroTalents(sb,heroUid){
+  const hero=sb.roster.find(h=>h.uid===heroUid)
+  if(!hero)return false
+  const {innate}=heroTalentBudget(hero)
+  hero.skills={...innate}
+  return true
+}
+
+export function wouldChangeWeaponProfile(hero,weaponItem){
+  if(!hero||!weaponItem||weaponItem.kind!=='weapon')return null
+  const oldProfile=sandboxHeroProfile(hero)
+  const newProfile=sandboxHeroProfile({...hero,weapon:weaponItem})
+  if(oldProfile===newProfile)return null
+  const {spent}=heroTalentBudget(hero)
+  return {oldProfile,newProfile,oldCat:hero.weapon?.cat||null,newCat:weaponItem.cat,spent}
+}
+
+export function buyCatalogItem(sb,heroUid,templateItem,cost,equipNow=true,autoResetTalents=false){
   if(!sb||!templateItem||sb.gold<cost)return null
   sb.gold-=cost
   const fresh=templateItem.kind==='weapon'
     ?makeWeaponItem(templateItem.cat,templateItem.tier)
     :makeArmorItem(templateItem.slot,templateItem.weight,templateItem.tier)
   sb.stash.push(fresh)
-  if(equipNow&&heroUid)equipStashItem(sb,heroUid,fresh.id)
+  if(equipNow&&heroUid)equipStashItem(sb,heroUid,fresh.id,autoResetTalents)
   return fresh
 }
 
@@ -201,15 +249,17 @@ export function sellStashItem(sb,itemId){
   return value
 }
 
-export function equipStashItem(sb,heroUid,itemId){
+export function equipStashItem(sb,heroUid,itemId,autoResetTalents=false){
   const hero=sb.roster.find(h=>h.uid===heroUid)
   const idx=sb.stash.findIndex(x=>x.id===itemId)
   if(!hero||idx<0)return false
   const item=sb.stash[idx]
   sb.stash.splice(idx,1)
   if(item.kind==='weapon'){
+    const switched=wouldChangeWeaponProfile(hero,item)
     if(hero.weapon)sb.stash.push(hero.weapon)
     hero.weapon=item
+    if(autoResetTalents&&switched)resetHeroTalents(sb,hero.uid)
   }else if(item.kind==='armor'&&ARMOR_SLOTS.includes(item.slot)){
     const prev=hero.armor[item.slot]
     if(prev)sb.stash.push(prev)

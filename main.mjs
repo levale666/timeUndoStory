@@ -21,8 +21,8 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.12'
-const sandboxKey='sandbox_0.1.3.12'
+const version='0.1.3.13'
+const sandboxKey='sandbox_0.1.3.13'
 const UI_ZOOM_KEY='timeUndoStory.uiZoom'
 let uiZoom=1
 try{const z=Number(localStorage.getItem(UI_ZOOM_KEY));if([.85,1,1.15,1.3].includes(z))uiZoom=z}catch{}
@@ -61,7 +61,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.12','0.1.3.11','0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=['0.1.3.13','0.1.3.12','0.1.3.11','0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -96,7 +96,7 @@ async function loadCampaign(){
 }
 async function loadSandbox(){
   if(!saveDB)return emptySandbox()
-  const keys=[sandboxKey,'sandbox_0.1.3.11','sandbox_0.1.3.10','sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
+  const keys=[sandboxKey,'sandbox_0.1.3.12','sandbox_0.1.3.11','sandbox_0.1.3.10','sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
   return new Promise(resolve=>{
     function read(idx){
       try{
@@ -1104,6 +1104,7 @@ const sandboxUI=createSandboxUI({
   persistSandbox:()=>persistSandbox(),
   onEnterBattle:lv=>openSandboxLevel(lv,false),
   onOpenSettings:()=>openSettings('sandbox'),
+  onConfirmAction:(msg,confirmText,onYes)=>popup(msg,()=>{show('#modal',false);mode='sandbox';onYes()},confirmText,t('cancel')),
   click:()=>{audio.activate();audio.click()}
 })
 
