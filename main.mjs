@@ -1,6 +1,9 @@
-import {paths,HP_STEP,UNLOCKS,xpNeeded,namesFor,partyOrder,isUnlocked,unlockedList,chapterRules,normalizeStory} from './engine/heroes.mjs'
+import {skillBranchesFor,HP_STEP,UNLOCKS,xpNeeded,namesFor,partyOrder,isUnlocked,unlockedList,chapterRules,normalizeStory} from './engine/heroes.mjs'
 import {CHAPTERS,chapterById,emptyCampaign,isChapterOpen,parentSnapshot,hasUpdatedParent,createChapterStory,recordChapterOutcome,migrateToCampaign,unloadStoryMap} from './engine/campaign.mjs'
-import {LANGUAGES,getLang,setLang,t,tWeapon,tRole,tHeroClass,tHeroBio,tSkill,tChapterTitle,tChapterDesc,tChapterReward} from './engine/i18n.mjs'
+import {SANDBOX_WEAPONS} from './engine/sandbox-data.mjs'
+import {emptySandbox,createSandboxStory,applySandboxVictory} from './engine/sandbox.mjs'
+import {createSandboxUI,heroClassLabel} from './engine/sandbox-ui.mjs'
+import {LANGUAGES,getLang,setLang,t,tSb,tWeapon,tRole,tHeroClass,tHeroBio,tSkill,tChapterTitle,tChapterDesc,tChapterReward} from './engine/i18n.mjs'
 import {chart} from './engine/chart.mjs'
 import {HZ,ROSTER,TYPES,learn,advance,begin,canon,suspend,continueBranch,rescuersFor,clock,ground,dist,living,options,visible,unloadLand} from './engine/world.mjs'
 import {createScene} from './engine/scene.mjs'
@@ -17,9 +20,10 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.5'
+const version='0.1.3.6'
+const sandboxKey='sandbox_0.1.3.6'
 const stamp=ticks=>clock(ticks)+(getLang()==='ru'?',':'.')+Math.floor(ticks%HZ*10/HZ)
-let scene=null,w,saveDB,campaign,story,selectedChapter='ch1',choice=0,mode='loading',resumeMode='',accept
+let scene=null,w,saveDB,campaign,sandbox=null,story,selectedChapter='ch1',choice=0,mode='loading',resumeMode='',accept
 let pressed=new Set(),input={},mouse=null,stick=null,touchAtk=false,queuedUntil=0
 let prev=0,lag=0,endTime=0,uiTick=-1,detail=false,toastUntil=0
 let frames=0,measured=0,fps=0,low=0,high=0,frameMs=0
@@ -32,7 +36,12 @@ function releaseScene(){
   unloadLand()
 }
 
-function heroName(i){return namesFor(0,getLang())[i]||''}
+function heroName(i){
+  if(story?.mode==='sandbox'&&story.roster?.[i]){
+    return getLang()==='ru'?story.roster[i].names.ru:story.roster[i].names.en
+  }
+  return namesFor(0,getLang())[i]||''
+}
 
 async function loadCampaign(){
   return new Promise(resolve=>{
@@ -42,7 +51,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=['0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -75,6 +84,37 @@ async function loadCampaign(){
     }
   })
 }
+async function loadSandbox(){
+  if(!saveDB)return emptySandbox()
+  return new Promise(resolve=>{
+    try{
+      const req=saveDB.transaction('battles').objectStore('battles').get(sandboxKey)
+      req.onsuccess=()=>{
+        if(req.result?.roster?.length)resolve(req.result)
+        else{const fresh=emptySandbox();persistSandbox(fresh);resolve(fresh)}
+      }
+      req.onerror=()=>resolve(emptySandbox())
+    }catch{resolve(emptySandbox())}
+  })
+}
+function stripSandboxForSave(sb){
+  const levels={}
+  for(const [k,lv] of Object.entries(sb.levels||{})){
+    levels[k]={
+      ...lv,
+      map:lv.map?{...lv.map,layout:null}:null,
+      story:lv.story&&lv.story.map?{...lv.story,map:{...lv.story.map,layout:null}}:lv.story
+    }
+  }
+  return {...sb,levels}
+}
+function persistSandbox(value=sandbox){
+  if(!saveDB||!value)return
+  try{
+    const store=saveDB.transaction('battles','readwrite').objectStore('battles')
+    store.put(stripSandboxForSave(value),sandboxKey)
+  }catch(err){console.warn(err)}
+}
 function stripForSave(camp){
   const nodes={}
   for(const [k,n] of Object.entries(camp.nodes||{})){
@@ -101,10 +141,40 @@ function hasCampaignProgress(){
 }
 function commitStory(nextStory){
   story=nextStory
+  if(story.mode==='sandbox'){
+    const lv=sandbox.levels[story.sandboxLevel]
+    if(lv)lv.story=story
+    if(story.won)applySandboxVictory(sandbox,story)
+    persistSandbox()
+    return
+  }
   const cid=story.chapter||campaign.current||'ch1'
   campaign.current=cid
   recordChapterOutcome(campaign,cid,story)
   persist()
+}
+function openSandboxLevel(level,forceFresh=false){
+  rescueHint=null
+  pendingBranch=null
+  const lv=sandbox.levels[level]
+  if(forceFresh||!lv?.story||lv.story.won){
+    story=createSandboxStory(sandbox,level,forceFresh)
+    persistSandbox()
+  }else{
+    story=lv.story
+  }
+  menu()
+}
+function sandboxScreen(){
+  releaseScene()
+  w=null
+  pendingBranch=null
+  mode='sandbox'
+  applyStaticTranslations()
+  hideOverlays()
+  show('#backdrop',true)
+  show('#sandbox',true)
+  sandboxUI.render()
 }
 function resetCampaign(openChain=true){
   rescueHint=null
@@ -133,12 +203,22 @@ function openChapter(id,forceFresh=false){
 }
 
 function portrait(el,i){
+  if(story?.mode==='sandbox'&&story.roster?.[i]){
+    const idx=story.roster[i].portrait||0
+    const col=idx%4,row=Math.floor((idx%8)/4)
+    el.classList.add('sb-art')
+    el.style.setProperty('--pos',(col*(100/3))+'%')
+    el.style.setProperty('--posy',(row*100)+'%')
+    el.style.setProperty('--image','url(assets/sandbox-portraits.webp)')
+    return
+  }
+  el.classList.remove('sb-art')
   const {art,panel:p}=ROSTER[i]
   el.style.setProperty('--pos',p*50+'%')
   el.style.setProperty('--image','url(assets/'+['heroes','party-0','party-1'][art]+'.webp)')
 }
 function hideOverlays(){
-  for(const item of ['#title','#campaign','#menu','#hud','#hurt','#meter','#field','#stop','#flash','#toast','#modal','#growth','#branch','#roster','#settings'])show(item,false)
+  for(const item of ['#title','#campaign','#sandbox','#promoteModal','#menu','#hud','#hurt','#meter','#field','#stop','#flash','#toast','#modal','#growth','#branch','#roster','#settings'])show(item,false)
 }
 function applyStaticTranslations(){
   document.documentElement.lang=getLang()
@@ -147,9 +227,10 @@ function applyStaticTranslations(){
   text('#tagline',t('tagline'))
   text('#titleContinue span',t('continueBtn'))
   text('#titleStart span',hasCampaignProgress()?t('newStory'):t('start'))
+  text('#titleSandbox span',t('sandboxBtn'))
   text('#titleSettings span',t('settings'))
   text('#toTitle',t('backToMenu'))
-  text('#toCampaign',t('chaptersBtn'))
+  text('#toCampaign',story?.mode==='sandbox'?tSb('backToHub'):t('chaptersBtn'))
   text('#campBack',t('backToMenu'))
   text('#campReset',t('newStory'))
   text('#reset',t('restartChapter'))
@@ -184,6 +265,7 @@ function switchLanguage(code){
   applyStaticTranslations()
   if(mode==='title')titleScreen()
   else if(mode==='campaign')campaignScreen()
+  else if(mode==='sandbox')sandboxScreen()
   else if(mode==='menu')menu()
   else if(mode==='roster')openRoster()
   else if(mode==='settings')openSettings(resumeMode)
@@ -338,7 +420,14 @@ function mark(i,play=true){
   if(!options(story).includes(i))return
   if(play){audio.activate();audio.click()}
   choice=i
-  text('#bio',tHeroBio(i))
+  if(story.mode==='sandbox'&&story.roster?.[i]){
+    const d=story.roster[i],st=d.armorStats||{},wDef=SANDBOX_WEAPONS[d.key]
+    const lv=story.status[i]?.level||story.carryOver?.[i]?.level||1
+    const hp=d.hp+(lv-1)*HP_STEP
+    const crit=Math.round(((wDef?.crit||.1)+(st.critMod||0))*100)
+    const haste=Math.round((st.hasteMod||0)*100)
+    text('#bio',`${heroClassLabel(d)} · ${tWeapon(d.key)} · ${tSb('statsLine',{hp,armor:st.armor||0,dmg:wDef?.damage||wDef?.healPower||0,crit,haste:(haste>=0?'+':'')+haste,match:st.matchedSlots||0})}`)
+  }else text('#bio',tHeroBio(i))
   for(const el of panel.children)el.setAttribute('aria-pressed',String(Number(el.dataset.hero)===choice))
   text('#enterLabel',story.status[choice]?.saved?t('resumeBattle'):t('enterBattle'))
 }
@@ -346,49 +435,55 @@ function menu(){
   releaseScene()
   w=null
   pendingBranch=null
+  if(story?.mode==='sandbox'&&story.won){
+    sandboxScreen()
+    return
+  }
   mode='menu'
   if(!story){campaignScreen();return}
   applyStaticTranslations()
+  const isSb=story.mode==='sandbox'
+  const rosterList=story.roster||ROSTER
   const picks=options(story)
   hideOverlays()
   show('#backdrop',true)
   show('#menu',true)
   show('#reset',story.layer>0&&picks.length>0)
-  const ch=chapterById(story.chapter||'ch1')
+  const ch=isSb?null:chapterById(story.chapter||'ch1')
   const ended=!picks.length
   const openCount=unlockedList(story).length
-  const maxInChapter=ch.heroes.length
-  const nextId=ch.next.length===1?ch.next[0]:null
-  const hasFork=ch.next.length>1
-  const endHeading=story.won?(ch.next.length?t('victory'):t('campaignVictory')):t('villageFell')
-  const chTag=t('chapterLabel',{n:ch.code})+' · '+tChapterTitle(ch.id)
+  const maxInChapter=isSb?rosterList.length:ch.heroes.length
+  const nextId=!isSb&&ch.next.length===1?ch.next[0]:null
+  const hasFork=!isSb&&ch.next.length>1
+  const endHeading=story.won?(isSb||ch.next.length?t('victory'):t('campaignVictory')):t('villageFell')
+  const chTag=isSb?tSb('levelTag',{n:story.sandboxLevel}):(t('chapterLabel',{n:ch.code})+' · '+tChapterTitle(ch.id))
   const title=ended?endHeading:(story.layer?chTag+' · '+t('layer',{n:story.layer+1}):chTag)
   text('#subtitle',title)
   const rb=$('#rosterBtn')
   rb.innerHTML=t('heroesCount',{open:openCount,total:maxInChapter})+'<i>?</i>'
   rb.setAttribute('title',t('heroesCountHint'))
-  show('#rosterBtn',true)
-  $('#menu').dataset.size=openCount>4?'many':openCount===4?'four':'three'
+  show('#rosterBtn',!isSb)
+  $('#menu').dataset.size=openCount>8?'huge':openCount>4?'many':openCount===4?'four':'three'
   show('#bio',!ended)
   panel.replaceChildren()
   const order=partyOrder(story)
-  const prevUnl=Array.isArray(story.previousUnlocked)?story.previousUnlocked:ROSTER.map((_,k)=>k<(story.previousPool??story.pool??3))
+  const prevUnl=Array.isArray(story.previousUnlocked)?story.previousUnlocked:rosterList.map((_,k)=>k<(story.previousPool??story.pool??3))
   order.forEach(i=>{
-    const {kind}=ROSTER[i]
+    const desc=rosterList[i],kind=desc.kind
     const tType=TYPES[kind],s=story.status[i],carry=story.carryOver?.[i],b=document.createElement('button')
     b.type='button';b.className='card';b.dataset.kind=kind;b.dataset.hero=i
     b.dataset.status=s?.dead?'dead':s?.saved?'saved':'ready'
     portrait(b,i)
-    const name=heroName(i),cls=tHeroClass(i)
+    const name=heroName(i),cls=isSb?heroClassLabel(desc):tHeroClass(i)
     b.setAttribute('aria-label',cls+' · '+name)
-    const fresh=!ended&&story.layer>0&&!prevUnl[i]
+    const fresh=!isSb&&!ended&&story.layer>0&&!prevUnl[i]
     const isCanRescue=!ended&&rescueHint?.rescuers?.includes(i)
     const isFallenRescue=!ended&&rescueHint?.fallen===i&&s?.dead
     if(isCanRescue)b.dataset.rescue='can'
     else if(isFallenRescue)b.dataset.rescue='fallen'
     b.disabled=!picks.includes(i)
-    const carriedKey=tType.key==='doll'?'doll':(s?.gear?.ranged||carry?.gear?.ranged||s?.gear?.melee||carry?.gear?.melee||tType.key)
-    const weaponLabel=kind===2&&carriedKey==='staff'?t('ordinaryStaff'):tWeapon(carriedKey)
+    const carriedKey=isSb?desc.key:(tType.key==='doll'?'doll':(s?.gear?.ranged||carry?.gear?.ranged||s?.gear?.melee||carry?.gear?.melee||tType.key))
+    const weaponLabel=!isSb&&kind===2&&carriedKey==='staff'?t('ordinaryStaff'):tWeapon(carriedKey)
     const label=s?.dead?t('statusDead',{time:stamp(s.dead)}):s?.saved?(s.cut?t('statusCut',{time:stamp(s.saved)}):t('statusSaved',{time:stamp(s.saved)})):weaponLabel
     const shownLevel=s?.level||carry?.level||1
     const lvl=shownLevel>1?t('levelShort',{n:shownLevel})+' · ':''
@@ -397,16 +492,16 @@ function menu(){
       :fresh?'<span class="arrival">'+t('arrivalBadge')+'</span>':''
     b.innerHTML='<span class="art"></span>'+ribbon+
       [0,1,2,3].map(j=>'<svg class="trim t'+j+'" viewBox="0 0 60 60"><use href="#corner"/></svg>').join('')+
-      '<span class="info"><span class="insignia">'+symbol(s?.dead?'broken':s?.saved?'time':'weapon'+(kind===8?0:kind))+'</span>'+
+      '<span class="info"><span class="insignia">'+symbol(s?.dead?'broken':s?.saved?'time':'weapon'+(kind===8?0:kind>11?0:kind))+'</span>'+
       '<span class="class">'+cls+'</span><span class="person">'+name+'</span>'+
       '<span class="detail">'+lvl+label+'</span></span><span class="seal"></span>'
     b.onclick=()=>mark(i)
     b.ondblclick=()=>{if(!b.disabled){mark(i,false);fight()}}
     panel.append(b)
   })
-  show('#replayBtn',ended&&story.won)
+  show('#replayBtn',ended&&story.won&&!isSb)
   if(ended&&story.won){
-    text('#enterLabel',hasFork?t('choosePath'):nextId?t('nextChapter'):t('chaptersBtn'))
+    text('#enterLabel',isSb?tSb('backToHub'):hasFork?t('choosePath'):nextId?t('nextChapter'):t('chaptersBtn'))
     text('#replayBtn',t('replayChapter'))
   }else if(ended){
     text('#enterLabel',t('restartChapter'))
@@ -527,6 +622,7 @@ function closeSettings(){
   mode=resumeMode||'title'
   if(mode==='title')titleScreen()
   else if(mode==='campaign')campaignScreen()
+  else if(mode==='sandbox')sandboxScreen()
   else if(mode==='menu')menu()
 }
 
@@ -554,7 +650,8 @@ function renderBranch(){
   text('#branchCutBtn',t('branchCutBtn',{time:timeStr}))
   const cutList=$('#branchCutList')
   cutList.replaceChildren()
-  ROSTER.forEach((_,i)=>{
+  const rosterList=story?.roster||ROSTER
+  rosterList.forEach((_,i)=>{
     if(i===fallenId)return
     const oldLen=prior[i]?.length||0
     if(oldLen>at&&cutStory.status[i]?.saved===at){
@@ -575,7 +672,7 @@ function renderBranch(){
     li.textContent=t('branchKeepResultWin')
     keepList.append(li)
   }else{
-    ROSTER.forEach((_,i)=>{
+    rosterList.forEach((_,i)=>{
       if(i===fallenId)return
       const oldLen=prior[i]?.length||0,st=keepStory.status[i]
       if(oldLen>at&&st){
@@ -656,6 +753,11 @@ async function fight(){
   audio.activate()
   const picks=options(story)
   if(!picks.length){
+    if(story.mode==='sandbox'){
+      if(story.won)sandboxScreen()
+      else openSandboxLevel(story.sandboxLevel,false)
+      return
+    }
     const ch=chapterById(story.chapter||'ch1')
     if(story.won){
       if(ch.next.length===1)openChapter(ch.next[0],false)
@@ -693,7 +795,7 @@ async function fight(){
   for(const s of ['#hud','#field','#stop','#meter','#hurt'])show(s,true)
   show('#joystick',matchMedia('(pointer:coarse)').matches)
   portrait($('.avatar'),choice)
-  text('.layer span',t('layer',{n:w.layer}))
+  text('.layer span',story.mode==='sandbox'?(tSb('levelBtn',{n:story.sandboxLevel})+' · '+t('layer',{n:w.layer})):t('layer',{n:w.layer}))
   prev=measured=performance.now()
   fps=frames=high=low=lag=toastUntil=0
   meter.textContent=''
@@ -764,7 +866,7 @@ function updateMeter(now){
   meter.textContent=(detail?scene.name+' · '+field.width+'×'+field.height+' · '+w.actors.filter(living).length+' · t'+w.tick+' · '+frameMs.toFixed(1)+' ms · ':'')+fps+' FPS'
 }
 function frame(now){
-  if(mode==='menu'||mode==='title'||mode==='campaign'||mode==='loading'||mode==='branch'||mode==='roster'||mode==='settings')return
+  if(mode==='menu'||mode==='title'||mode==='campaign'||mode==='sandbox'||mode==='loading'||mode==='branch'||mode==='roster'||mode==='settings')return
   const dt=Math.max(0,Math.min(240,now-prev))
   prev=now
   if(mode==='play'){
@@ -837,7 +939,7 @@ function growth(){
   text('#levelHero',t('levelSub',{name:heroName(p.id),hp:HP_STEP}))
   const group=$('#skills')
   group.replaceChildren()
-  paths[p.profile].forEach(([key],i)=>{
+  skillBranchesFor(p).forEach(([key],i)=>{
     const b=document.createElement('button'),rank=(p.skills[key]||0)+1
     const [title,effect]=tSkill(key,rank)
     b.innerHTML='<kbd>'+(i+1)+'</kbd><span><strong>'+title+'</strong><em>'+effect+'</em></span><b>'+rank+'</b>'
@@ -914,16 +1016,33 @@ async function toggleFullscreen(){
   else await document.documentElement.requestFullscreen()}catch{show('#full',false)}
 }
 
+const sandboxUI=createSandboxUI({
+  getSandbox:()=>sandbox,
+  persistSandbox:()=>persistSandbox(),
+  onEnterBattle:lv=>openSandboxLevel(lv,false),
+  onBackToTitle:()=>titleScreen(),
+  onRequestReset:()=>popup(tSb('confirmReset'),()=>{
+    sandbox=emptySandbox();persistSandbox();sandboxScreen()
+  },t('confirmNewStoryYes'),t('cancel')),
+  click:()=>{audio.activate();audio.click()}
+})
+
 $('#titleContinue').onclick=()=>{if(hasCampaignProgress()){audio.activate();audio.click();campaignScreen()}}
 $('#titleStart').onclick=()=>{
   audio.activate();audio.click()
   if(hasCampaignProgress())popup(t('confirmNewStory'),()=>resetCampaign(true),t('confirmNewStoryYes'),t('cancel'))
   else campaignScreen()
 }
+$('#titleSandbox').onclick=()=>{audio.activate();audio.click();sandboxScreen()}
 $('#titleSettings').onclick=()=>{audio.activate();audio.click();openSettings('title')}
 $('#campBack').onclick=()=>{audio.click();titleScreen()}
 $('#campReset').onclick=()=>popup(t('confirmNewStory'),()=>resetCampaign(true),t('confirmNewStoryYes'),t('cancel'))
-$('#toCampaign').onclick=()=>{audio.click();selectedChapter=story?.chapter||campaign.current||'ch1';campaignScreen()}
+$('#toCampaign').onclick=()=>{
+  audio.click()
+  if(story?.mode==='sandbox'){sandboxScreen();return}
+  selectedChapter=story?.chapter||campaign.current||'ch1'
+  campaignScreen()
+}
 $('#toTitle').onclick=()=>{audio.click();titleScreen()}
 $('#replayBtn').onclick=()=>{audio.click();openChapter(story.chapter||'ch1',true)}
 $('#rosterBtn').onclick=()=>{audio.click();openRoster()}
@@ -932,7 +1051,10 @@ $('#settingsClose').onclick=closeSettings
 $('#branchCutBtn').onclick=()=>commitBranch(false)
 $('#branchKeepBtn').onclick=()=>commitBranch(true)
 
-$('#reset').onclick=()=>popup(t('confirmResetChapter'),()=>openChapter(story.chapter||'ch1',true),t('confirmResetChapterYes'),t('cancel'))
+$('#reset').onclick=()=>popup(t('confirmResetChapter'),()=>{
+  if(story?.mode==='sandbox')openSandboxLevel(story.sandboxLevel,true)
+  else openChapter(story.chapter||'ch1',true)
+},t('confirmResetChapterYes'),t('cancel'))
 $('#back').onclick=()=>resumeMode==='play'?switchHeroCommit():unpause()
 $('#confirm').onclick=()=>accept()
 $('#fight').onclick=fight
@@ -995,7 +1117,7 @@ $('#joystick').onpointerup=$('#joystick').onpointercancel=()=>{stick=null;$('#jo
 window.onkeydown=e=>{
   if(e.altKey||e.metaKey||e.ctrlKey)return
   if(mode==='growth'){
-    if(!e.repeat&&/^Digit[123]$/.test(e.code))chooseBranch(Number(e.code.slice(-1))-1)
+    if(!e.repeat&&/^Digit[1234]$/.test(e.code))chooseBranch(Number(e.code.slice(-1))-1)
     return
   }
   if(mode==='roster'){
@@ -1012,10 +1134,11 @@ window.onkeydown=e=>{
     return
   }
   if(e.code==='Escape'&&!e.repeat){
-    if(mode==='dialog')unpause()
+    if(!$('#promoteModal').hidden)sandboxUI.closePromote()
+    else if(mode==='dialog')unpause()
     else if(mode==='play')pause()
-    else if(mode==='menu')campaignScreen()
-    else if(mode==='campaign')titleScreen()
+    else if(mode==='menu')(story?.mode==='sandbox'?sandboxScreen:campaignScreen)()
+    else if(mode==='campaign'||mode==='sandbox')titleScreen()
   }else if(mode==='play'){
     if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault()
     if(e.code==='Space'&&!e.repeat)queuedUntil=w.tick+5
@@ -1049,8 +1172,13 @@ for(let i=0;i<60;i++){
   $('#sparks').append(spark)
 }
 campaign=await loadCampaign()
+sandbox=await loadSandbox()
 const preview=(location.hostname==='127.0.0.1'||location.hostname==='localhost')&&new URLSearchParams(location.search).get('preview')
-if(preview==='branch'){
+if(preview==='sandbox'){
+  sandbox.roster[0].level=10
+  sandbox.gold=500
+  sandboxScreen()
+}else if(preview==='branch'){
   const snap={survivors:[0,1,2,3,4],fallen:[],freed:[],hasRelics:false,kills:15,ticks:1800,roster:{
     0:{level:3,xp:0,skills:{power:1},gear:{melee:'sword',helmet:'helmet',leather:true}},
     1:{level:3,xp:0,skills:{critical:1},gear:{ranged:'bow'}},

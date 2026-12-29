@@ -88,6 +88,42 @@ export function armory(tile,c){
     fill('M-52 4V-9H52V4L0 10Z',gold())
   })
   tile('leather',()=>fill('M-49 -38L-24 -51Q0 -20 24 -51L49 -38L35 -11L28 44L0 55L-28 44L-35 -11Z',metal(-45,92,['#472713','#b27847','#754426','#4c2d1e']),'#e9ba7c',4))
+  tile('greatsword',()=>{
+    fill('M-8 59V20L-15 12L-14 -44L0 -62L14 -44L15 12L8 20V59Z',metal(-18,36))
+    fill('M0 -54L12 -40L10 14H0Z','#565c69','#c7d0d4',1)
+    fill('M-42 12L-14 20H14L42 12L36 26L0 33L-36 26Z',gold())
+    fill('M-6 31H6V52H-6Z','#6b2a14')
+    fill('M-11 50H11L0 62Z',gold())
+  })
+  tile('crossbow',()=>{
+    fill('M-6 58V-42H6V58Z',wood())
+    fill('M-54 -18Q0 -50 54 -18L48 -6Q0 -32 -48 -6Z',metal(-55,110))
+    fill('M-50 -10L0 12L50 -10', '#0000','#f6e2b4',3)
+    fill('M-3 -58L5 -38H-5Z',metal(-6,12))
+    fill('M-9 10H9V24H-9Z',gold())
+  })
+  tile('axe',()=>{
+    fill('M-5 58L-6 -46L6 -48L7 58Z',wood())
+    fill('M4 -48Q44 -56 50 -16Q36 6 4 -6Z',metal(0,52))
+    fill('M-5 -42L-22 -30L-5 -16Z',metal(-24,22))
+    fill('M-8 -50H9V-42H-8Z',gold())
+  })
+  tile('gloves',()=>{
+    fill('M-32 48L-36 -8L-26 -48L-14 -48L-12 -14L-4 -54L8 -54L8 -14L18 -50L30 -48L26 -8L36 -22L44 -14L26 24L24 48Z',metal(-38,82),'#e8c98a',3)
+    fill('M-34 24H26V48H-34Z',gold())
+  })
+  tile('boots',()=>{
+    fill('M-22 -52H18L16 14L46 28V48H-32V18L-24 -52Z',metal(-34,82,['#472713','#b27847','#754426','#3a2012']),'#e8c98a',3)
+    fill('M-24 -52H20V-36H-24Z',gold())
+  })
+  tile('greaves',()=>{
+    fill('M-38 -52H38L30 52H8L0 2H-8L-30 52H-30Z',metal(-40,80),'#e8c98a',3)
+    fill('M-38 -52H38V-36H-38Z',gold())
+  })
+  tile('robe',()=>{
+    fill('M-44 -42L-18 -54Q0 -30 18 -54L44 -42L36 -8L42 52H-42L-36 -8Z',metal(-44,88,['#281e3b','#6c53a3','#45336c','#1e172c']),'#ebd08b',3)
+    fill('M-10 -34H10V52H-10Z',gold())
+  })
   tile('socket',()=>{
     fill('M0 -60L60 0L0 60L-60 0Z','#180f09','#c09652',5)
   })

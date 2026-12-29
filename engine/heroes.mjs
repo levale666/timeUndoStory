@@ -1,4 +1,5 @@
 import {dist,clearLine} from './land.mjs'
+import {SUBCLASSES} from './sandbox-data.mjs'
 
 // The roster index is also the stable slot on every recording, including locked slots.
 export const ROSTER=[
@@ -51,7 +52,8 @@ export function isUnlocked(story,id){
   return id<(story?.pool??3)
 }
 export function unlockedList(story){
-  return ROSTER.map((_,i)=>i).filter(i=>isUnlocked(story,i))
+  const list=story?.roster||ROSTER
+  return list.map((_,i)=>i).filter(i=>isUnlocked(story,i))
 }
 export function meetsUnlock(rule,{deaths=0,kills=0,ticks=0}){
   if(!rule)return false
@@ -63,8 +65,8 @@ export function meetsUnlock(rule,{deaths=0,kills=0,ticks=0}){
   if(rule.type==='killsAndTime')return kills>=rule.kills&&ticks>=rule.ticks
   return false
 }
-export function evaluateUnlocks(prevUnlocked,stats,rules=UNLOCKS,allowed=null,fallenBefore=null){
-  return ROSTER.map((_,i)=>{
+export function evaluateUnlocks(prevUnlocked,stats,rules=UNLOCKS,allowed=null,fallenBefore=null,count=ROSTER.length){
+  return Array.from({length:count},(_,i)=>{
     if(fallenBefore?.[i])return false
     if(allowed&&!allowed[i])return false
     return Boolean(prevUnlocked?.[i])||meetsUnlock(rules[i],stats)
@@ -146,6 +148,29 @@ export const paths={
   ['pain','Истязание',n=>'×1,85 урон · 20% себе · откат '+(cooldown(n)/30).toFixed(1).replace('.',',')+' с'],
   ['fence','Фехтование',n=>'Урон +'+pct(.10*curve(n))+' · парирование +'+pct(parryBonus(n))]]
 }
+export const SANDBOX_PATHS={
+ soldier:[
+  ['power','Сила удара',n=>'Урон в ближнем бою +'+pct(.12*curve(n))],
+  ['armor','Железная кожа',n=>'Поглощение ещё '+Math.round(2*curve(n))+' ед. за удар'],
+  ['lead','Боевой клич',n=>'Частота атак союзников рядом +'+pct(leadBonus(n))]],
+ ranger:[
+  ['critical','Меткий глаз',n=>'Шанс критического выстрела +'+pct(.08*curve(n))],
+  ['reach','Дальнобойность',n=>'Дальность выстрела +'+pct(.08*curve(n))+' от базы'],
+  ['stride','Лёгкий шаг',n=>'Скорость движения +'+pct(.07*curve(n))]],
+ neophyte:[
+  ['sorcery','Тайная мощь',n=>'Урон заклинаний +'+pct(.12*curve(n))],
+  ['remedy','Целительство',n=>'Сила лечения +'+pct(.22*curve(n))],
+  ['ward','Защита духа',n=>'Поглощение '+pct(wardBonus(n))+' магического урона']]
+}
+export function skillBranchesFor(u){
+  const base=(paths[u.profile]||SANDBOX_PATHS[u.profile]||paths.warrior).slice()
+  const sub=u.subclass?SUBCLASSES[u.subclass]:null
+  if(sub?.extraSkill){
+    const key=sub.extraSkill[0]
+    if(!base.some(b=>b[0]===key))base.push([key,sub.extraSkill[2],()=>''])
+  }
+  return base
+}
 
 // Strongest single aura per faction (no infinite stacking).
 export function aura(w,u,key){
@@ -157,16 +182,21 @@ export function aura(w,u,key){
   return best
 }
 export function award(w,g){
+  const xpGain=(w.map?.meta?.xpMult||1)*(g.boss?2:1)
   for(const h of w.heroes)if(h&&!h.dead&&!h.frozen&&
     (h.id===g.killer||dist(h,g)<=XP_RADIUS)){
-    if(++h.xp>=xpNeeded(h.level)){
-      h.xp=0;h.level++
+    h.xp+=xpGain
+    while(h.xp>=xpNeeded(h.level)){
+      h.xp=+(h.xp-xpNeeded(h.level)).toFixed(3)
+      h.level++
       h.type.hp+=HP_STEP
     }
   }
 }
 function pick(w,h,branch){
-  const key=paths[h.profile][branch][0]
+  const list=skillBranchesFor(h)
+  const entry=list[branch]||list[0]
+  const key=entry[0]
   h.skills[key]=(h.skills[key]||0)+1
   h.build.push({tick:w.tick,branch})
 }
@@ -185,7 +215,8 @@ export function progress(w){
   w.pending=!w.finished&&!w.keepAfterDeath&&w.tick>=w.resume&&p.build.length<earned
 }
 export function learn(w,branch){
-  if(!w.pending||!Number.isInteger(branch)||branch<0||branch>2)return false
+  const maxBranch=skillBranchesFor(w.player).length-1
+  if(!w.pending||!Number.isInteger(branch)||branch<0||branch>maxBranch)return false
   pick(w,w.player,branch)
   const earned=w.player.level-(w.player.baseLevel||1)
   w.pending=w.player.build.length<earned

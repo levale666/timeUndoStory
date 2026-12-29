@@ -3,8 +3,9 @@
 import {ISO,clamp,dist,ground,clearLine,route,useMap,unloadLand,buildChapterLand} from './land.mjs'
 import {track,nextFrame,append,seal,command,journal,logEnemy} from './history.mjs'
 import {buildMap,onDuty,visible,scan,patrol} from './company.mjs'
+import {buildSandboxMap} from './sandbox-map.mjs'
 export {WIDTH,HEIGHT,ISO,clamp,dist,ground,currentBiome,unloadLand} from './land.mjs'
-import {outfit,selectArm,weapons,collect,grantRelic} from './gear.mjs'
+import {outfit,selectArm,weapons,collect,grantRelic,grantSandboxChest} from './gear.mjs'
 import {ROSTER,UNLOCKS,HP_STEP,isUnlocked,unlockedList,evaluateUnlocks,chapterRules,normalizeStory,bonus,namesFor,progress,prime,aura} from './heroes.mjs'
 export {ROSTER,UNLOCKS,HP_STEP,isUnlocked,unlockedList,chapterRules,normalizeStory,learn} from './heroes.mjs'
 import {mend,HZ,heading,living,emit,rest,prepare,disabled,slowed,locked,attack,resolve,updateShots,patient} from './combat.mjs'
@@ -18,33 +19,43 @@ export const TYPES=[
  [ROSTER[5].name,'longbow',84,230,.82],[ROSTER[6].name,'spear',130,230,.87],
  [ROSTER[7].name,'rapier',92,230,.82],
  ['Скелет','sword',94,218,.83],['Лютый волк','fangs',80,278,.79],
- ['Пещерный тролль','maul',235,176,1.15],['Тёмный культист','hex',92,216,.83]
+ ['Пещерный тролль','maul',235,176,1.15],['Тёмный культист','hex',92,216,.83],
+ ['Разбойник','sword',96,232,.83],['Орк-громила','club',152,208,.96],
+ ['Тёмный рыцарь','sword',220,206,1.06],['Пещерный паук','fangs',74,268,.84]
 ].map(([name,key,hp,speed,size])=>({name,key,weapon:weapons[key].name,hp,speed,size}))
 export function isDynamicMap(map){
   return Boolean(map&&map.chapter&&map.chapter!=='classic'&&(map.layoutVersion>=2||Array.isArray(map.chests)))
 }
 export function ensureLayout(map){
   if(isDynamicMap(map)&&!map.layout){
-    map.layout=buildChapterLand(map.chapter,map.seed)
+    if(map.chapter==='sandbox')map.layout=buildSandboxMap(map.sandboxLevel||1,map.seed).layout
+    else map.layout=buildChapterLand(map.chapter,map.seed)
   }
   return map
 }
 function spawnPoint(story,i){
-  const r=ROSTER[i]
+  const list=story.roster||ROSTER
+  const r=list[i]
   if(!story.map?.layout?.heroSpawn)return {x:r.x,y:r.y}
   const [hx,hy]=story.map.layout.heroSpawn
   return ground(hx+(r.x-1220),hy+(r.y-3210))
 }
-function unit(id,kind,x,y,loadout,carry=null) {
-  const hero=id<ROSTER.length
+function unit(id,kind,x,y,loadout,carry=null,heroDesc=null) {
+  const hero=Boolean(heroDesc)||id<ROSTER.length&&!loadout
+  const desc=heroDesc||(hero?ROSTER[id]:null)
   const baseLevel=Math.max(1,carry?.level||1)
   const baseSkills=carry?.skills?{...carry.skills}:{}
-  const type={...TYPES[kind],hp:TYPES[kind].hp+(baseLevel-1)*HP_STEP}
-  const baseGear=loadout?{...loadout}:outfit(type.key,ROSTER[id].gear)
+  const baseHp=(desc?.hp??TYPES[kind].hp)+(baseLevel-1)*HP_STEP
+  const baseSpeed=desc?.speed??TYPES[kind].speed
+  const baseSize=desc?.size??TYPES[kind].size
+  const type={...TYPES[kind],hp:baseHp,speed:baseSpeed,size:baseSize}
+  const baseGear=loadout?{...loadout}:outfit(desc?.key||type.key,desc?.gear||{})
   const gear=carry?.gear?{...baseGear,...carry.gear}:baseGear
   const u={id,kind,type,x,y,px:x,py:y,angle:hero?-.74:2.43,hero,
     level:baseLevel,baseLevel,xp:carry?.xp||0,skills:baseSkills,
-    ...(hero?{profile:ROSTER[id].profile,build:[],mendAt:0,coolUntil:0,primed:false}:{}),
+    ...(hero?{profile:desc.profile,baseClass:desc.baseClass||null,subclass:desc.subclass||null,
+      armorStats:desc.armorStats||null,armorPieces:desc.armorPieces||null,
+      bag:[],build:[],mendAt:0,coolUntil:0,primed:false}:{}),
     hp:type.hp,stamina:100,arm:null,gear,close:false,swings:0,period:12,lost:0,stunUntil:0,snareUntil:0,slowUntil:0,pauseUntil:0,exhausted:false,walk:0,step:0,
     hitAt:-90,hitAngle:0,hitCrit:false,hitLoss:0,dead:0,frozen:0,cut:false,rescued:false,spawn:0,arrived:true,foe:-1,
     attack:null,ready:100,started:-1,sprinting:false,
@@ -53,11 +64,18 @@ function unit(id,kind,x,y,loadout,carry=null) {
   u.period=u.arm.cycle
   return u
 }
-function raider(job,n) {
-  const u=onDuty(unit(ROSTER.length+n,job.kind,0,0,job.gear,{level:job.level||1,skills:job.skills||{}}),job,n)
+function raider(job,n,rosterLen=ROSTER.length) {
+  const u=onDuty(unit(rosterLen+n,job.kind,0,0,job.gear,{level:job.level||1,skills:job.skills||{}},null),job,n)
+  if(job.armorPieces)u.armorPieces=job.armorPieces
+  if(job.boss){
+    u.boss=true
+    u.type={...u.type,hp:Math.round(u.type.hp*1.9),size:+(u.type.size*1.16).toFixed(2)}
+    u.hp=u.type.hp
+  }
   const title={wander:'Бродяга',ambush:'Разведчик',patrol:'Патрульный',hunter:'Охотник',
-    officer:'Офицер',captain:'Капитан',healer:'Целитель',
-    skeleton:'Скелет',wolf:'Лютый волк',troll:'Тролль',cultist:'Культист'}
+    officer:'Офицер',captain:'Капитан',healer:'Целитель',boss:'Босс',
+    skeleton:'Скелет',wolf:'Лютый волк',troll:'Тролль',cultist:'Культист',
+    bandit:'Разбойник',orc:'Орк',dknight:'Тёмный рыцарь',spider:'Паук'}
   const roleKey=title[job.role]?job.role:(u.arm.magic?'shaman':u.arm.ranged?'archer':'fighter')
   const name=title[job.role]||(u.arm.magic?'Шаман':u.arm.ranged?'Стрелок':'Боец')
   u.roleKey=roleKey
@@ -82,24 +100,26 @@ export function begin(story,id){
   if(!options(story).includes(id))throw Error('Герой недоступен')
   ensureLayout(story.map)
   useMap(story.map)
+  const roster=story.roster||ROSTER
   const prior=story.tracks
-  const heroes=ROSTER.map(({kind},i)=>{
+  const heroes=roster.map((desc,i)=>{
     if(!prior[i]?.length&&i!==id)return null
     const p=spawnPoint(story,i)
-    return unit(i,kind,p.x,p.y,null,story.carryOver?.[i])
+    return unit(i,desc.kind,p.x,p.y,null,story.carryOver?.[i],desc)
   })
-  const enemies=story.map.jobs.map(raider)
+  const enemies=story.map.jobs.map((job,n)=>raider(job,n,roster.length))
   const chests=(story.map.chests||[]).map(c=>({...c,opened:0}))
   const requiredTotal=enemies.filter(e=>!e.optional).length
   for(const h of heroes)if(h&&h.id!==id)h.cut=story.status[h.id]?.cut||false
-  const unlocked=ROSTER.map((_,i)=>isUnlocked(story,i))
-  const w={chapter:story.chapter||'classic',map:story.map,names:story.names,
+  const unlocked=roster.map((_,i)=>isUnlocked(story,i))
+  const w={mode:story.mode||'campaign',sandboxLevel:story.sandboxLevel||0,roster:story.roster||null,namesEn:story.namesEn||null,
+    chapter:story.chapter||'classic',map:story.map,names:story.names,
     allowed:story.allowed||null,fallenBefore:story.fallenBefore||null,
     unlockRules:chapterRules(story),carryOver:story.carryOver||null,
     pool:unlocked.filter(Boolean).length,unlocked,
     deaths:story.deaths??Math.max(0,(story.pool||3)-3),peakKills:story.peakKills||0,peakTicks:story.peakTicks||0,
     previous:story.status,pending:false,tick:0,layer:story.layer+1,prior,id,heroes,enemies,chests,actors:[...heroes,...enemies],
-    player:heroes[id],kills:0,requiredKills:0,requiredTotal,events:[],shots:[],readers:ROSTER.map((_,i)=>track(prior[i])),tracks:ROSTER.map(()=>track()),ledger:enemies.map(journal),
+    player:heroes[id],kills:0,requiredKills:0,requiredTotal,events:[],shots:[],readers:roster.map((_,i)=>track(prior[i])),tracks:roster.map(()=>track()),ledger:enemies.map(journal),
     resume:prior[id]?.length||0,finished:false,won:false,suspended:false,hadFuture:false,keepAfterDeath:false}
   // Imported fights keep their original healing rules through the exact
   // resume point. Playing from zero immediately adopts the new rules.
@@ -132,25 +152,27 @@ export function continueBranch(story,w){
   if(!w.player.dead&&!w.suspended)throw Error('Герой продолжает бой')
   ensureLayout(story.map)
   useMap(story.map)
-  const prior=ROSTER.map((_,i)=>i===w.id?seal(w.tracks[w.id]):story.tracks[i])
-  const previous=ROSTER.map((_,i)=>i===w.id?{...(story.status[i]||{}),build:w.player.build.slice()}:story.status[i])
-  const heroes=ROSTER.map(({kind},i)=>{
+  const roster=story.roster||ROSTER
+  const prior=roster.map((_,i)=>i===w.id?seal(w.tracks[w.id]):story.tracks[i])
+  const previous=roster.map((_,i)=>i===w.id?{...(story.status[i]||{}),build:w.player.build.slice()}:story.status[i])
+  const heroes=roster.map((desc,i)=>{
     if(!prior[i]?.length)return null
     const p=spawnPoint(story,i)
-    return unit(i,kind,p.x,p.y,null,story.carryOver?.[i])
+    return unit(i,desc.kind,p.x,p.y,null,story.carryOver?.[i],desc)
   })
-  const enemies=story.map.jobs.map(raider)
+  const enemies=story.map.jobs.map((job,n)=>raider(job,n,roster.length))
   const chests=(story.map.chests||[]).map(c=>({...c,opened:0}))
   const requiredTotal=enemies.filter(e=>!e.optional).length
   for(const h of heroes)if(h&&h.id!==w.id)h.cut=story.status[h.id]?.cut||false
-  const unlocked=ROSTER.map((_,i)=>isUnlocked(story,i))
-  const sim={chapter:story.chapter||'classic',map:story.map,names:story.names,
+  const unlocked=roster.map((_,i)=>isUnlocked(story,i))
+  const sim={mode:story.mode||'campaign',sandboxLevel:story.sandboxLevel||0,roster:story.roster||null,namesEn:story.namesEn||null,
+    chapter:story.chapter||'classic',map:story.map,names:story.names,
     allowed:story.allowed||null,fallenBefore:story.fallenBefore||null,
     unlockRules:chapterRules(story),carryOver:story.carryOver||null,
     pool:unlocked.filter(Boolean).length,unlocked,
     deaths:story.deaths??Math.max(0,(story.pool||3)-3),peakKills:story.peakKills||0,peakTicks:story.peakTicks||0,
     previous,originalPrevious:story.status,pending:false,tick:0,layer:story.layer+1,prior,id:w.id,heroes,enemies,chests,actors:[...heroes,...enemies],
-    player:heroes[w.id],kills:0,requiredKills:0,requiredTotal,events:[],shots:[],readers:ROSTER.map((_,i)=>track(prior[i])),tracks:ROSTER.map(()=>track()),ledger:enemies.map(journal),
+    player:heroes[w.id],kills:0,requiredKills:0,requiredTotal,events:[],shots:[],readers:roster.map((_,i)=>track(prior[i])),tracks:roster.map(()=>track()),ledger:enemies.map(journal),
     resume:w.resume,finished:false,won:false,suspended:w.suspended,hadFuture:false,keepAfterDeath:true,legacyTicks:w.legacyTicks||0}
   const limit=Math.max(w.tick,...prior.map(t=>t?.length||0))+2
   while(!sim.finished&&sim.tick<limit)advance(sim)
@@ -418,17 +440,22 @@ function openChests(w,forceCrypt=false){
     if(!opener)continue
     c.opened=w.tick
     c.opener=opener.id
-    const candidates=w.heroes
-      .filter(h=>h&&!h.dead&&(forceCrypt||!h.frozen))
-      .sort((a,b)=>(a===opener?-1:b===opener?1:dist(a,c)-dist(b,c)))
     const upgraded=[]
-    for(const h of candidates){
-      if(upgraded.length>=2)break
-      const wasFrozen=h.frozen
-      if(forceCrypt)h.frozen=0
-      const ok=grantRelic(w,h)
-      h.frozen=wasFrozen
-      if(ok)upgraded.push(h.id)
+    if(c.label==='sandbox_special'){
+      const items=grantSandboxChest(w,opener,c)
+      if(items.length)upgraded.push(opener.id)
+    }else{
+      const candidates=w.heroes
+        .filter(h=>h&&!h.dead&&(forceCrypt||!h.frozen))
+        .sort((a,b)=>(a===opener?-1:b===opener?1:dist(a,c)-dist(b,c)))
+      for(const h of candidates){
+        if(upgraded.length>=2)break
+        const wasFrozen=h.frozen
+        if(forceCrypt)h.frozen=0
+        const ok=grantRelic(w,h)
+        h.frozen=wasFrozen
+        if(ok)upgraded.push(h.id)
+      }
     }
     w.events.push({kind:'chest',who:opener.id,x:c.x,y:c.y,id:c.id,upgraded})
   }
@@ -502,11 +529,14 @@ export function canon(w) {
   const deaths=(w.deaths||0)+losses
   const peakKills=Math.max(w.peakKills||0,w.kills)
   const peakTicks=Math.max(w.peakTicks||0,w.tick)
-  const prevUnlocked=Array.isArray(w.unlocked)?w.unlocked.slice():ROSTER.map((_,i)=>i<(w.pool||3))
-  const unlocked=evaluateUnlocks(prevUnlocked,{deaths,kills:peakKills,ticks:peakTicks},w.unlockRules||UNLOCKS,w.allowed,w.fallenBefore)
+  const count=w.heroes.length
+  const prevUnlocked=Array.isArray(w.unlocked)?w.unlocked.slice():Array.from({length:count},(_,i)=>i<(w.pool||3))
+  const unlocked=evaluateUnlocks(prevUnlocked,{deaths,kills:peakKills,ticks:peakTicks},w.unlockRules||UNLOCKS,w.allowed,w.fallenBefore,count)
   const pool=unlocked.filter(Boolean).length
   const previousPool=prevUnlocked.filter(Boolean).length
-  return {chapter:w.chapter||'classic',map:w.map,names:w.names,
+  return {
+    ...(w.mode==='sandbox'?{mode:'sandbox',sandboxLevel:w.sandboxLevel,roster:w.roster,namesEn:w.namesEn}:{}),
+    chapter:w.chapter||'classic',map:w.map,names:w.names,
     ...(w.allowed?{allowed:w.allowed}:{}),
     ...(w.fallenBefore?{fallenBefore:w.fallenBefore}:{}),
     ...(w.unlockRules?{unlockRules:w.unlockRules}:{}),
@@ -516,7 +546,7 @@ export function canon(w) {
     layer:w.layer,tracks:w.tracks.map(seal),ticks:w.tick,won:w.won,kills:w.kills,
     requiredKills:w.requiredKills,requiredTotal:w.requiredTotal,
     chestsOpened:(w.chests||[]).filter(c=>c.opened).map(c=>c.id),
-    status:w.heroes.map(u=>u?{build:u.build,skills:{...u.skills},gear:{...u.gear},level:u.level,xp:u.xp,dead:u.dead,saved:u.frozen,cut:!!u.frozen&&u.cut,hp:u.hp}:null)}
+    status:w.heroes.map(u=>u?{build:u.build,skills:{...u.skills},gear:{...u.gear},bag:(u.bag||[]).slice(),level:u.level,xp:u.xp,dead:u.dead,saved:u.frozen,cut:!!u.frozen&&u.cut,hp:u.hp}:null)}
 }
 export function pose(u,t){
   if(u.dead)return 22+Math.min(3,Math.floor((t-u.dead)/3))

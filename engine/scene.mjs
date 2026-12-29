@@ -1,7 +1,7 @@
 import {landscape,atlases,CHEST_BOX,CRYPT_SHEET,clearScenery} from './scenery.mjs'
 import {WIDTH,HEIGHT,ISO,clamp,living,closest,pose,TYPES,visible,currentBiome,unloadLand} from './world.mjs'
 import {bakeBiomeMask} from './land.mjs'
-import {upgrade,gearLine,itemTile,RELICS} from './gear.mjs'
+import {upgrade,gearLine,itemTile,isGoldItem} from './gear.mjs'
 import {batch} from './batch.mjs'
 import {effects} from './effects.mjs'
 
@@ -67,7 +67,7 @@ export async function createScene(canvas,interrupt,map=null){
     const ctx=c.getContext('2d')
     ctx.clearRect(0,0,c.width,c.height)
     gear.forEach((name,i)=>{
-      const tile=itemTile(name),isRelic=RELICS.has(name)
+      const tile=itemTile(name),isRelic=isGoldItem(name)
       ctx.drawImage(fx,...tiles.slot,76*i,0,76,76)
       if(isRelic){
         ctx.save()
@@ -137,7 +137,7 @@ export async function createScene(canvas,interrupt,map=null){
         u.blockAt=t;u.parried=e.parry
       }else if(e.kind==='loot'){
         u.found=t;u.find=e.key
-        burst(e.x,e.y-28,t,RELICS.has(e.key)?18:9,RELICS.has(e.key)?relicGold:gold,true)
+        burst(e.x,e.y-28,t,isGoldItem(e.key)?18:9,isGoldItem(e.key)?relicGold:gold,true)
       }else if(e.kind==='heal'){
         u.healAt=t
         burst(e.x,e.y-35,t,14,e.feast?0xf53349:0x50f59c,true)
@@ -228,6 +228,9 @@ export async function createScene(canvas,interrupt,map=null){
         sprite('crest',x,y,86*(1+vanish*.45),54*(1+vanish*.45),beam,.92*vis,1)
         sprite('glow',x,y-42-vanish*18,92*(1+vanish*.3),180*(1+vanish*.4),beam,(u.rescued?.65:.38)*vis,1)
       }
+    }else if(u.boss){
+      sprite('crest',x,y,88,52,0xff4d3b,.78,1,t*.02)
+      sprite('glow',x,y,126,68,0xff3b2b,.34,1)
     }else if(u.id===focus||u.id===w.player.target){
       sprite('ring',x,y,66,40,u.optional?0xffb83d:red,1,1)
       sprite('glow',x,y,104,54,u.optional?0xffb83d:red,.46,1)
@@ -237,35 +240,35 @@ export async function createScene(canvas,interrupt,map=null){
     const {u,left,top,n,frame:f}=b
     if(u.dead)return
     const x=left-f[4]*n,y=top-f[5]*n,a=u.arm
-    const wTile=itemTile(a.key),wTint=RELICS.has(a.key)?relicGold:white
+    const wTile=itemTile(a.key),wTint=isGoldItem(a.key)?relicGold:white
     const rx=x+f[9]*n,ry=y+f[10]*n,lx=x+f[15]*n,ly=y+f[16]*n
     if(wTile&&f[11]===front&&!wTile.endsWith('bow')){
       if(a.magic){
         const angle=u.attack?.id>=0?.54*Math.cos(u.angle):.13*Math.cos(u.angle)
         const len=n*87,tx=rx+Math.sin(angle)*len*.12,ty=ry-Math.cos(angle)*len*.12
         sprite(wTile,tx,ty,n*60,len,wTint,1,0,angle)
-        const gCol=a.key==='relicStaff'?0xffe37a:a.key==='staff'?ice:a.key==='hex'?0xc855ff:a.key==='charm'?0xe196ff:a.key==='cross'?0x64ffaf:0xff6e3a
-        glow(tx+Math.sin(angle)*len*.38,ty-Math.cos(angle)*len*.38,a.key==='relicStaff'?44:36,gCol,u.attack?.91:.55)
-      }else if(a.mode==='shot')sprite(wTile,rx,ry-4,a.key==='stone'?12:29,a.key==='stone'?12:32,wTint)
+        const gCol=a.cat==='buffer'?0xffdf7a:a.key==='relicStaff'?0xffe37a:a.key==='staff'||a.cat==='battleMage'?ice:a.key==='hex'?0xc855ff:a.key==='charm'?0xe196ff:a.key==='cross'||a.cat==='healer'?0x64ffaf:0xff6e3a
+        glow(tx+Math.sin(angle)*len*.38,ty-Math.cos(angle)*len*.38,a.key==='relicStaff'||a.cat==='buffer'?44:36,gCol,u.attack?.91:.55)
+      }else if(a.mode==='shot')sprite(wTile,rx,ry-4,a.key==='stone'?12:34,a.key==='stone'?12:36,wTint)
       else{
         const dx=(f[12]-f[9])*n,dy=(f[13]-f[10])*n
-        const m=Math.max(.49,Math.hypot(dx,dy)/(n*49)),length=n*(a.key==='stick'?44:a.key==='spear'?111:a.key==='rapier'?81:a.key==='maul'?88:61)*m
+        const m=Math.max(.49,Math.hypot(dx,dy)/(n*49)),length=n*(a.key==='stick'?44:wTile==='spear'?111:wTile==='greatsword'?94:a.key==='rapier'?81:a.key==='maul'?88:61)*m
         const angle=Math.atan2(dy,dx)+PI*.5
-        sprite(wTile,rx+Math.sin(angle)*length*(a.key==='spear'?.18:.32),ry-Math.cos(angle)*length*(a.key==='spear'?.18:.32),n*(a.key==='maul'?58:48),length,wTint,1,0,angle)
+        sprite(wTile,rx+Math.sin(angle)*length*(wTile==='spear'?.18:.32),ry-Math.cos(angle)*length*(wTile==='spear'?.18:.32),n*(a.key==='maul'||wTile==='greatsword'?58:48),length,wTint,1,0,angle)
       }
     }
     if(f[17]===front){
       if(u.gear.doll){sprite('doll',lx,ly,32*n,38*n);glow(lx,ly,38,0x99ff84,.47)}
-      if(wTile&&wTile.endsWith('bow'))sprite(wTile,lx,ly,60*n,(wTile==='longbow'?102:80)*n,wTint,1,0,Math.cos(u.angle)>.01?.12:PI-.12)
+      if(wTile&&wTile.endsWith('bow'))sprite(wTile,lx,ly,60*n,(wTile==='longbow'?102:wTile==='crossbow'?74:80)*n,wTint,1,0,Math.cos(u.angle)>.01?.12:PI-.12)
       const key=u.gear.shield
       if(key){
-        const sTile=itemTile(key),sTint=RELICS.has(key)?relicGold:white
+        const sTile=itemTile(key),sTint=isGoldItem(key)?relicGold:white
         const r=(key==='tower'?66:key==='kite'?61:key==='medium'?53:key==='small'?45:33)*n
         sprite(sTile,lx,ly,r*(.64+.36*Math.abs(Math.sin(u.angle))),r,sTint)
       }
     }
-    if(front&&u.gear.helmet&&u.kind!==6){
-      const hTile=itemTile(u.gear.helmet),hTint=RELICS.has(u.gear.helmet)?relicGold:white
+    if(front&&u.gear.helmet&&u.kind!==6&&u.kind!==18){
+      const hTile=itemTile(u.gear.helmet),hTint=isGoldItem(u.gear.helmet)?relicGold:white
       sprite(hTile,x+f[6]*n,y+(f[7]-6)*n,28*n,24*n,hTint)
     }
   }
@@ -327,21 +330,21 @@ export async function createScene(canvas,interrupt,map=null){
       if(itemIcon){
         glow(x,y-10,78,gold,.68)
         sprite('socket',x,y-22,33,33)
-        sprite(itemIcon,x,y-22,20,20,RELICS.has(item)?relicGold:white,1,0,.53)
+        sprite(itemIcon,x,y-22,20,20,isGoldItem(item)?relicGold:white,1,0,.53)
       }
       return
     }
     if(itemIcon&&u.state!=='report'){
       const xx=x+32,yy=head-12
       sprite('socket',xx,yy,28,28)
-      sprite(itemIcon,xx,yy,18,18,RELICS.has(item)?relicGold:white,1,0,.53)
+      sprite(itemIcon,xx,yy,18,18,isGoldItem(item)?relicGold:white,1,0,.53)
     }
     if(t-u.found<31){
       const fIcon=itemTile(u.find)
       if(fIcon){
         const yy=head-37-(t-u.found)*.89
         sprite('socket',x,yy,39,39)
-        sprite(fIcon,x,yy,26,26,RELICS.has(u.find)?relicGold:white,1,0,.55)
+        sprite(fIcon,x,yy,26,26,isGoldItem(u.find)?relicGold:white,1,0,.55)
       }
     }
     if(t-u.blockAt<9){
@@ -385,14 +388,18 @@ export async function createScene(canvas,interrupt,map=null){
       const v=w.actors[s.v]
       if(!v.hero&&!visible(w.player,v))continue
       const f=clamp((t-s.at)/(s.end-s.at),0,1),dx=v.x-s.x,dy=v.y-s.y
-      const x=s.x+dx*f,y=s.y+dy*f-33-4*Math.sin(PI*f),a=Math.atan2(dy,dx),arrow=s.arm.key.endsWith('bow')
+      const x=s.x+dx*f,y=s.y+dy*f-33-4*Math.sin(PI*f),a=Math.atan2(dy,dx),arrow=s.arm.key.endsWith('bow')||s.arm.cat==='bow'||s.arm.cat==='crossbow'
       if(s.arm.magic){
-        const tint=s.arm.key==='relicStaff'?0xffe278:s.arm.key==='staff'?ice:s.arm.key==='hex'?0xc855ff:s.arm.key==='charm'?0xbd6bff:0xff7939
+        const tint=s.arm.cat==='buffer'?0xffe278:s.arm.key==='relicStaff'?0xffe278:s.arm.key==='staff'||s.arm.cat==='battleMage'?ice:s.arm.key==='hex'?0xc855ff:s.arm.key==='charm'?0xbd6bff:0xff7939
         for(let j=0;j<6;j++)glow(x-j*8*Math.cos(a),y-j*8*Math.sin(a),47-j*4,tint,.87-j*.126)
         sprite('star',x,y,21,24,white,.89,1,t)
         continue
       }
-      const trailCol=s.arm.key==='warbow'?0xffe588:arrow?0xff6e2b:0xffdb9b
+      if(s.arm.cat==='thrown'){
+        sprite('axe',x,y,26,26,isGoldItem(s.arm.key)?relicGold:0xe8dcc2,1,0,t*1.1)
+        continue
+      }
+      const trailCol=s.arm.key==='warbow'||s.arm.cat==='crossbow'?0xffe588:arrow?0xff6e2b:0xffdb9b
       for(let i=0;i<7;i++)sprite('dot',x-i*6*Math.cos(a),y-i*6*Math.sin(a),17-i,3.6-i*.42,trailCol,.85-i*.14,1,a)
       if(arrow)sprite('arrow',x,y,36,36,s.arm.key==='warbow'?0xfff1a8:0xffd498,1,0,a)
       else{sprite('dot',x,y,9,9,0x3d2b21);sprite('dot',x,y-1,7,7,0xc6b492)}

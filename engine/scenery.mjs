@@ -19,7 +19,7 @@ const boxes=[
    [62,587,389,379,.78],[604,607,328,340,.76],[1093,670,374,235,.65]]
 ]
 export const CHEST_BOX=boxes[5][4]
-export const CRYPT_SHEET=25
+export const CRYPT_SHEET=29
 let scenery=[],loaded=-1
 
 export function clearScenery(){scenery=[];loaded=-1}

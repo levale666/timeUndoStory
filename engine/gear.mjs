@@ -1,8 +1,9 @@
 import {bonus} from './heroes.mjs'
 import {dist,clearLine} from './land.mjs'
+import {SANDBOX_WEAPONS,ARMOR_SLOTS,ARMOR_WEIGHTS,WEAPON_CATS,parseSandboxWeapon,makeWeaponItem,makeArmorItem} from './sandbox-data.mjs'
 
 // Damage, reach, normal period, wind-up (both in ticks), stamina, impact, critical chance.
-export const weapons=Object.fromEntries([
+const BASE_WEAPONS=Object.fromEntries([
  ['stick','Палка',10,52,14,5,6,.6,.04],
  ['club','Дубина',18,64,14,5,8,.95,.08],
  ['spikes','Шипованная дубина',22,66,15,5,9,1.15,.10],
@@ -27,6 +28,8 @@ export const weapons=Object.fromEntries([
 ].map(([key,name,damage,range,cycle,wind,cost,impact,crit,mode='melee'])=>
  [key,{key,name,damage,range,cycle,wind,cost,impact,crit,mode,ranged:mode!=='melee',magic:['curse','spell','heal'].includes(mode)}]))
 
+export const weapons={...BASE_WEAPONS,...SANDBOX_WEAPONS}
+
 export const shields={
  kite:{name:'Щит стражника',shot:.65,melee:.30,magic:.15},
  buckler:{name:'Баклер',shot:.35,melee:.10,magic:.05},
@@ -40,9 +43,23 @@ export const titles=Object.fromEntries([
   ['mail','Кольчуга стражника'],['helmet','Гоблинский шлем'],['crown','Рунный венец'],['leather','Кожаный доспех']
 ])
 
-// Visual tile alias for relic/monster items that reuse armory sprites (tinted gold when relic).
+// Visual tile alias for relic/monster/sandbox items (high-tier sandbox items get gold tint).
 export const RELICS=new Set(['runeblade','warbow','relicStaff','tower','crown'])
+export function isGoldItem(key){
+  if(RELICS.has(key))return true
+  const p=parseSandboxWeapon(key)
+  return Boolean(p&&p.tier>=6)
+}
 export function itemTile(key){
+  if(!key)return null
+  const sb=parseSandboxWeapon(key)
+  if(sb){
+    return {
+      swordShield:'sword',twoHand:'greatsword',spear:'spear',
+      bow:'longbow',crossbow:'crossbow',thrown:'axe',
+      battleMage:'staff',healer:'doll',buffer:'charm'
+    }[sb.cat]||'sword'
+  }
   if(key==='runeblade')return 'sword'
   if(key==='warbow')return 'longbow'
   if(key==='relicStaff')return 'staff'
@@ -51,6 +68,7 @@ export function itemTile(key){
   if(key==='maul')return 'club'
   if(key==='hex')return 'wand'
   if(key==='fangs')return null
+  if(key==='chest')return 'mail'
   return key
 }
 
@@ -62,25 +80,65 @@ const ranks={
 }
 const slots=['melee','ranged','shield','helmet']
 export const REACH=70,LOOT_RANGE=310,PICKUP=85
-export const protection=u=>Math.round(2*bonus(u,'armor'))+(u.gear.mail?7:0)+(u.gear.leather?4:0)+(u.gear.helmet==='crown'?4:u.gear.helmet?2:0)
+
+export function protection(u){
+  if(u.armorStats)return Math.round(2*bonus(u,'armor'))+u.armorStats.armor
+  if(u.armorPieces){
+    let sum=0
+    for(const slot of ARMOR_SLOTS)if(u.armorPieces[slot])sum+=u.armorPieces[slot].armor||0
+    return Math.round(2*bonus(u,'armor'))+Math.round(sum*.75)
+  }
+  return Math.round(2*bonus(u,'armor'))+(u.gear.mail?7:0)+(u.gear.leather?4:0)+(u.gear.helmet==='crown'?4:u.gear.helmet?2:0)
+}
 export function outfit(key,extras={}){
-  if(key==='doll')return outfit('stick',{doll:key,...extras})
-  const item=weapons[key]
+  if(key==='doll'||key.startsWith('sb_healer_'))return outfit('stick',{doll:key,...extras})
+  const item=weapons[key]||weapons.stick
   return {melee:item.ranged?'stick':key,ranged:item.ranged?key:null,shield:null,helmet:null,leather:false,...extras}
 }
 export function selectArm(u,d=Infinity){
   const gun=weapons[u.gear.ranged]
-  if(!gun||gun.mode==='shot'&&d<=REACH)return weapons[u.gear.melee]
+  // Thrown weapons & crossbows can still fire at medium-short distance; bows switch to melee only when crowded.
+  const closeThreshold=gun?.cat==='thrown'?46:REACH
+  if(!gun||gun.mode==='shot'&&d<=closeThreshold)return weapons[u.gear.melee]||weapons.stick
   if(gun.mode==='shot'&&u.skills?.reach)return {...gun,range:gun.range*(1+.08*bonus(u,'reach'))}
   return gun
 }
 export function gearLine(u){
   const g=u.gear
-  const reserve=u.profile==='archer'?(u.arm.ranged?g.melee:g.ranged):null
+  const reserve=u.profile==='archer'||u.profile==='ranger'?(u.arm.ranged?g.melee:g.ranged):null
   return [g.doll,u.arm.key,reserve,g.shield,g.helmet,g.mail?'mail':null,g.leather?'leather':null].filter(Boolean)
 }
 const higher=(slot,key,base)=>ranks[slot].indexOf(key)>ranks[slot].indexOf(base)
-export function drops(u){
+
+function dropRoll(seed,a,b,salt){
+  let h=(seed^Math.imul(a+1,374761393)^Math.imul(b+1,668265263)^salt)>>>0
+  h=Math.imul(h^(h>>>13),1274126177)>>>0
+  return (h^(h>>>16))/4294967296
+}
+
+export function drops(u,seed=0,tick=0){
+  // Sandbox mode humanoid 50% intact armor drop + weapon drop -> goes into bagDrops (must be physically picked up!)
+  if(u.duty?.armorPieces||u.duty?.humanoid||parseSandboxWeapon(u.gear.melee)||parseSandboxWeapon(u.gear.ranged)){
+    const bagDrops=[]
+    const chance=u.duty?.armorDropChance??.50
+    if(u.duty?.humanoid&&u.duty?.armorPieces){
+      ARMOR_SLOTS.forEach((slot,idx)=>{
+        const piece=u.duty.armorPieces[slot]
+        if(piece&&dropRoll(seed,u.id,tick+idx,0x4a1f)<chance){
+          bagDrops.push({...piece,id:`drop_${u.id}_${slot}_${tick}`})
+        }
+      })
+    }
+    const wKey=u.gear.ranged||u.gear.melee
+    const parsed=parseSandboxWeapon(wKey)
+    if(parsed&&dropRoll(seed,u.id,tick,0x7c29)<(u.boss?1:.35)){
+      const w=makeWeaponItem(parsed.cat,parsed.tier)
+      w.id=`drop_w_${u.id}_${tick}`
+      bagDrops.push(w)
+    }
+    if(bagDrops.length)return {melee:null,ranged:null,shield:null,helmet:null,bagDrops}
+    return null
+  }
   const {melee,ranged,shield,helmet}=u.gear
   return {
     melee:['stick','fangs','maul'].includes(melee)?null:melee,
@@ -96,6 +154,10 @@ function accepts(h,slot,value){
 }
 export function upgrade(u,h){
   if(!h||!h.hero)return null
+  if(u.dead&&u.loot?.bagDrops?.length){
+    const first=u.loot.bagDrops[0]
+    return first.kind==='weapon'?first.key:first.slot
+  }
   const source=u.dead?u.loot:u.gear
   if(!source)return null
   for(const slot of slots)if(accepts(h,slot,source[slot]))return source[slot]
@@ -106,7 +168,7 @@ function put(w,h,slot,key){
   if(!h.attack)h.arm=selectArm(h,h.close?0:Infinity)
   w.events.push({kind:'loot',who:h.id,x:h.x,y:h.y,key})
 }
-// Upgrade one hero's gear from a relic treasure chest. Returns true if an upgrade was granted.
+// Upgrade one hero's gear from a Story Campaign relic chest.
 export function grantRelic(w,h){
   if(!h||h.dead||h.frozen)return false
   if(h.profile==='warrior'){
@@ -123,12 +185,43 @@ export function grantRelic(w,h){
   if(!h.gear.leather&&!h.gear.mail){h.gear.leather=true;w.events.push({kind:'loot',who:h.id,x:h.x,y:h.y,key:'leather'});return true}
   return false
 }
+// Grant high-tier special loot from a Sandbox chest directly into the opening hero's bag!
+export function grantSandboxChest(w,h,chest){
+  if(!h||h.dead||h.frozen)return []
+  h.bag=h.bag||[]
+  const seed=(w.map.seed^w.tick^h.id*97)>>>0
+  const tier=Math.max(1,Math.min(9,chest.tier||2))
+  const cat=WEAPON_CATS[seed%WEAPON_CATS.length]
+  const slot=ARMOR_SLOTS[(seed>>>4)%ARMOR_SLOTS.length]
+  const weight=ARMOR_WEIGHTS[(seed>>>8)%ARMOR_WEIGHTS.length]
+  const wp=makeWeaponItem(cat,tier)
+  wp.id=`chest_w_${chest.id}_${w.tick}`
+  const ar=makeArmorItem(slot,weight,tier)
+  ar.id=`chest_a_${chest.id}_${w.tick}`
+  h.bag.push(wp,ar)
+  w.events.push({kind:'loot',who:h.id,x:h.x,y:h.y,key:wp.key})
+  return [wp,ar]
+}
 export function collect(w){
   // Resolve in roster order, independent of the controlled character.
-  // A corpse spends each eligible item once. Neither leather nor magic is transferable.
+  // In Sandbox mode, dropped armor/weapons ONLY get collected when a hero physically runs near the corpse!
   for(const u of w.enemies)if(u.loot){
     for(const h of w.heroes){
-      if(!h||h.dead||h.frozen||h.kind===2)continue
+      if(!h||h.dead||h.frozen)continue
+      if(u.loot.bagDrops?.length){
+        // Strict physical pickup on the map: hero must be within PICKUP (85) of the corpse!
+        if(dist(u,h)<=PICKUP&&clearLine(h,u)){
+          h.bag=h.bag||[]
+          for(const item of u.loot.bagDrops){
+            h.bag.push(item)
+            w.events.push({kind:'loot',who:h.id,x:h.x,y:h.y,key:item.kind==='weapon'?item.key:item.slot})
+          }
+          u.loot.bagDrops=null
+          break
+        }
+        continue
+      }
+      if(h.kind===2)continue
       const shared=u.dead===w.tick
       if(!(shared&&u.killer===h.id)&&(dist(u,h)>(shared?LOOT_RANGE:PICKUP)||!clearLine(h,u)))continue
       for(const slot of slots)if(accepts(h,slot,u.loot[slot])){
@@ -136,7 +229,7 @@ export function collect(w){
         u.loot[slot]=null
       }
     }
-    if(u.consumed||!slots.some(k=>u.loot[k]))u.loot=null
+    if(u.consumed||(!u.loot.bagDrops?.length&&!slots.some(k=>u.loot[k])))u.loot=null
   }
   for(const warrior of w.heroes)if(warrior?.profile==='warrior'&&!warrior.dead&&!warrior.frozen)
   for(const h of w.heroes)if(h?.profile==='archer'&&!h.dead&&!h.frozen&&dist(warrior,h)<=115&&

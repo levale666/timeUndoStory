@@ -1,6 +1,7 @@
 // Extensible localization registry. Add a new language by registering a code
 // in LANGUAGES and a matching dictionary entry in LOCALES.
 import {curve,healRadius,cooldown,wallBonus,parryBonus,wardBonus,shockChance,leadBonus,prayerBonus,feastRatio} from './heroes.mjs'
+import {SANDBOX_WEAPONS} from './sandbox-data.mjs'
 
 export const DEFAULT_LANG='en'
 export const LANGUAGES=[
@@ -17,6 +18,7 @@ export const LOCALES={
     start:'Start',
     newStory:'New Campaign',
     continueBtn:'Continue',
+    sandboxBtn:'Sandbox Mode',
     settings:'Settings',
     backToMenu:'Main Menu',
     chaptersBtn:'Chapters',
@@ -185,7 +187,12 @@ export const LOCALES={
       skeleton:'Skeleton',
       wolf:'Dire Wolf',
       troll:'Cave Troll',
-      cultist:'Dark Cultist'
+      cultist:'Dark Cultist',
+      bandit:'Bandit',
+      orc:'Orc Brute',
+      dknight:'Dark Knight',
+      spider:'Cave Spider',
+      boss:'Boss'
     },
     weapons:{
       stick:'Stick',
@@ -223,6 +230,60 @@ export const LOCALES={
       crown:'Runic Crown',
       leather:'Leather Armor'
     },
+    sb:{
+      title:'Sandbox Mode',
+      gold:'{n} g',
+      cleared:'Cleared: Lv. {n}',
+      levelBtn:'Lv. {n}',
+      enterLevel:'Enter Level {n}',
+      rerollMap:'Reroll Map',
+      resetSandbox:'Reset Sandbox',
+      confirmReset:'Reset Sandbox progress, roster, stash, and gold?',
+      hiddenHint:'Hidden map type · ? (Reroll anytime)',
+      tabSquad:'Squad ({n})',
+      tabStash:'Stash ({n})',
+      tabTavern:'Tavern',
+      tabShop:'Shop',
+      deployed:'Deployed',
+      reserve:'Reserve',
+      promoteBtn:'Promote (Lv. 10)',
+      promoteTitle:'Choose Advanced Subclass',
+      promoteSub:'Permanent promotion at Level 10 — unlocks new subclass bonuses and a 4th skill.',
+      equip:'Equip',
+      unequip:'Unequip',
+      sell:'Sell +{n}g',
+      buy:'Buy {n}g',
+      hire:'Hire {n}g',
+      refresh:'Refresh ({n}g)',
+      emptySlot:'Empty',
+      emptyStash:'No items in stash. Defeat humanoid enemies and run over drops during battle!',
+      filterAll:'All',
+      filterWeapons:'Weapons',
+      filterArmor:'Armor',
+      statsLine:'HP {hp} · Armor {armor} · DMG {dmg} · Crit {crit}% · Haste {haste}% · Native {match}/5',
+      slots:{helmet:'Helmet',gloves:'Gloves',boots:'Boots',greaves:'Greaves',chest:'Chest'},
+      weights:{heavy:'Plate',leather:'Leather',cloth:'Cloth'},
+      cats:{
+        swordShield:'Sword & Shield',twoHand:'Two-Handed',spear:'Spear',
+        bow:'Bow',crossbow:'Crossbow',thrown:'Thrown',
+        battleMage:'Battle Mage',healer:'Healer',buffer:'Buffer'
+      },
+      archetypes:{
+        balanced:'Balanced Skirmish',
+        swarm:'Swarm Horde',
+        boss:'Elite Boss Hunt',
+        xp:'XP-Rich Grounds',
+        loot:'Treasure & Gear Vault',
+        recruit:'Hero Rescue Map',
+        hardcore:'Hardcore Labyrinth'
+      },
+      resultHead:'Level {level} Cleared · {type}',
+      resultBody:'Earned +{gold}g · Extracted {loot} items',
+      resultRecruit:' · Rescued free hero: {name} ({cls}, Lv. {level})!',
+      levelTag:'Sandbox Lv. {n}',
+      backToHub:'Sandbox Hub',
+      deployWarn:'No heroes deployed'
+    },
     skills:{
       power:['Heavy Blow',v=>`Melee damage +${v}`],
       armor:['Iron Skin',v=>`Absorb ${v} extra damage per hit`],
@@ -250,6 +311,7 @@ export const LOCALES={
     start:'Начать',
     newStory:'Новая кампания',
     continueBtn:'Продолжить',
+    sandboxBtn:'Песочница',
     settings:'Настройки',
     backToMenu:'В меню',
     chaptersBtn:'Главы',
@@ -417,7 +479,12 @@ export const LOCALES={
       skeleton:'Скелет',
       wolf:'Лютый волк',
       troll:'Пещерный тролль',
-      cultist:'Тёмный культист'
+      cultist:'Тёмный культист',
+      bandit:'Разбойник',
+      orc:'Орк-громила',
+      dknight:'Тёмный рыцарь',
+      spider:'Пещерный паук',
+      boss:'Босс'
     },
     weapons:{
       stick:'Палка',
@@ -454,6 +521,60 @@ export const LOCALES={
       helmet:'Гоблинский шлем',
       crown:'Рунный венец',
       leather:'Кожаный доспех'
+    },
+    sb:{
+      title:'Режим песочницы',
+      gold:'{n} з.',
+      cleared:'Пройдено: Ур. {n}',
+      levelBtn:'Ур. {n}',
+      enterLevel:'В бой · Уровень {n}',
+      rerollMap:'Пересоздать карту',
+      resetSandbox:'Сбросить песочницу',
+      confirmReset:'Сбросить прогресс песочницы, отряд, склад и золото?',
+      hiddenHint:'Скрытый профиль карты · ? (можно пересоздать)',
+      tabSquad:'Отряд ({n})',
+      tabStash:'Склад ({n})',
+      tabTavern:'Таверна',
+      tabShop:'Лавка',
+      deployed:'В отряде',
+      reserve:'В резерве',
+      promoteBtn:'Саб-класс (Ур. 10)',
+      promoteTitle:'Выбор продвинутого класса',
+      promoteSub:'Повышение на 10-м уровне — открывает бонусы подкласса и 4-й навык.',
+      equip:'Надеть',
+      unequip:'Снять',
+      sell:'Продать +{n}з.',
+      buy:'Купить {n}з.',
+      hire:'Нанять {n}з.',
+      refresh:'Обновить ({n}з.)',
+      emptySlot:'Пусто',
+      emptyStash:'Склад пуст. Выбивайте доспехи с гуманоидов и подбирайте их прямо на карте!',
+      filterAll:'Всё',
+      filterWeapons:'Оружие',
+      filterArmor:'Доспехи',
+      statsLine:'HP {hp} · Броня {armor} · Урон {dmg} · Крит {crit}% · Темп {haste}% · Свой класс {match}/5',
+      slots:{helmet:'Шлем',gloves:'Перчатки',boots:'Сапоги',greaves:'Поножи',chest:'Латы'},
+      weights:{heavy:'Латы',leather:'Кожа',cloth:'Ткань'},
+      cats:{
+        swordShield:'Меч и щит',twoHand:'Двуручник',spear:'Копейщик',
+        bow:'Лучник',crossbow:'Арбалетчик',thrown:'Метатель',
+        battleMage:'Боевой маг',healer:'Целитель',buffer:'Бафер'
+      },
+      archetypes:{
+        balanced:'Смешанная карта',
+        swarm:'Орда мелких врагов',
+        boss:'Охота на боссов',
+        xp:'Обильный опыт',
+        loot:'Трофейная карта и сундук',
+        recruit:'Спасение героя',
+        hardcore:'Хардкор-лабиринт'
+      },
+      resultHead:'Уровень {level} пройден · {type}',
+      resultBody:'Награда: +{gold} з. · Вынесено предметов: {loot}',
+      resultRecruit:' · Присоединился герой: {name} ({cls}, Ур. {level})!',
+      levelTag:'Песочница · Ур. {n}',
+      backToHub:'В лагерь песочницы',
+      deployWarn:'Выберите хотя бы одного героя'
     },
     skills:{
       power:['Сила удара',v=>`Урон в ближнем бою +${v}`],
@@ -508,7 +629,20 @@ export function fmtRatio(ratio,lang=current){
   const v=String(Math.round(ratio*1000)/10)
   return (lang==='ru'?v.replace('.',','):v)+'%'
 }
-export function tWeapon(key,lang=current){return dict(lang).weapons[key]||LOCALES[DEFAULT_LANG].weapons[key]||key}
+export function tWeapon(key,lang=current){
+  if(SANDBOX_WEAPONS[key])return lang==='ru'?SANDBOX_WEAPONS[key].nameRu:SANDBOX_WEAPONS[key].nameEn
+  return dict(lang).weapons[key]||LOCALES[DEFAULT_LANG].weapons[key]||key
+}
+export function tSb(key,vars,lang=current){
+  const parts=key.split('.')
+  let v=dict(lang).sb,fb=LOCALES[DEFAULT_LANG].sb
+  for(const p of parts){v=v?.[p];fb=fb?.[p]}
+  let s=v??fb??key
+  if(vars&&typeof s==='string'){
+    for(const [k,val] of Object.entries(vars))s=s.replaceAll('{'+k+'}',String(val))
+  }
+  return s
+}
 export function tRole(role,lang=current){return dict(lang).roles[role]||LOCALES[DEFAULT_LANG].roles[role]||role}
 export function tHeroClass(id,lang=current){return dict(lang).heroClass[id]||''}
 export function tHeroFullClass(id,lang=current){return dict(lang).heroFullClass[id]||''}
