@@ -23,7 +23,7 @@ export function createSandboxHero(baseClass,level=1,seed=Math.floor(Math.random(
     else if(cat==='thrown')portrait=4
   }
   const gender=FEMALE_PORTRAITS.has(portrait)?'f':'m'
-  const names=generateHeroNamePair(seed,gender)
+  const names=generateHeroNamePair(seed,gender,spec.id)
   const weapon=makeWeaponItem(cat,Math.max(1,Math.min(9,tier)))
   const startWeight=preferredWeightsFor({baseClass:spec.id,weapon})[0]||spec.preferredWeight
   const chest=makeArmorItem('chest',startWeight,Math.max(1,Math.min(9,tier)))
@@ -164,7 +164,7 @@ export function ensureSandboxLevel(sb,level,reroll=false){
   if(!cur||reroll){
     sb.seed=nextSeed(sb.seed^(level*2654435761))
     const map=buildSandboxMap(level,sb.seed)
-    sb.levels[level]={level,seed:sb.seed,cleared:Boolean(cur?.cleared),story:null,map}
+    sb.levels[level]={level,seed:sb.seed,cleared:Boolean(cur?.cleared),revealed:false,story:null,map}
   }
   return sb.levels[level]
 }
@@ -367,7 +367,7 @@ export function applySandboxVictory(sb,wonStory){
     sb.roster.push(recruited)
   }
 
-  if(lv){lv.cleared=true;lv.story=null}
+  if(lv){lv.cleared=true;lv.revealed=true;lv.story=null}
   const firstClear=level>sb.highestCleared
   if(firstClear)sb.highestCleared=level
   // Refresh tavern & shop stock after every cleared map!

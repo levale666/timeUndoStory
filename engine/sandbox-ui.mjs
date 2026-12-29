@@ -251,13 +251,28 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onOpenS
     board.append(lvGrid)
 
     const curLv=sb.currentLevel
+    const lvData=sb.levels[curLv]
     const expTier=Math.max(1,Math.min(9,Math.ceil(curLv/2)))
     const scaleKey=curLv<=2?'small':curLv<=5?'medium':curLv<=9?'large':'huge'
+    const isRevealed=Boolean(lvData?.revealed||lvData?.cleared)&&Boolean(lvData?.map?.meta?.archetype)
+    let profileLine=`<div class="sb-hidden-hint">${esc(tSb('hiddenHint'))}</div>`
+    if(isRevealed){
+      const m=lvData.map,meta=m.meta
+      const lvls=(m.jobs||[]).map(j=>j.level||1)
+      const minL=lvls.length?Math.min(...lvls):curLv,maxL=lvls.length?Math.max(...lvls):curLv
+      const lvlSpan=minL===maxL?String(minL):`${minL}–${maxL}`
+      profileLine=`<div class="sb-revealed-meta">${esc(tSb('revealedMap',{
+        type:tSb('archetypes.'+meta.archetype),
+        theme:tSb('themes.'+(meta.theme||'moor')),
+        enemies:(m.jobs||[]).length,
+        levels:lvlSpan
+      }))}</div>`
+    }
     const brief=document.createElement('div');brief.className='sb-mission-brief'
     brief.innerHTML=`<div class="sb-brief-info">`+
       `<div class="sb-brief-head">${esc(tSb('levelTag',{n:curLv}))}</div>`+
       `<div class="sb-brief-meta">${esc(tSb('missionScale.'+scaleKey))} · ${esc(tSb('missionTier',{tier:TIER_ROMAN[expTier]}))}</div>`+
-      `<div class="sb-hidden-hint">${esc(tSb('hiddenHint'))}</div>`+
+      profileLine+
       `</div>`
     const btns=document.createElement('div');btns.className='sb-mission-btns'
     const rerollBtn=document.createElement('button');rerollBtn.type='button';rerollBtn.id='sbReroll';rerollBtn.className='secondary sb-sm-btn'

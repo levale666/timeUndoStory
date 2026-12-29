@@ -449,23 +449,67 @@ export function evaluateItemForHero(hero,item){
   }
 }
 
-// Procedural fantasy name generator for Sandbox heroes (deterministic by seed, gender-matched to portrait)
-const FIRST_EN=['Alaric','Bram','Corin','Darian','Edric','Faelan','Garrick','Haldor','Ivor','Joren','Kael','Leoric','Marek','Nolan','Orin','Perrin','Rowan','Soren','Torin','Vance',
-  'Aelira','Bryn','Cora','Dahlia','Elara','Freya','Gwen','Helena','Isolde','Jora','Kira','Lyra','Mira','Nadia','Orla','Petra','Rhea','Sera','Talia','Vesper']
-const LAST_EN=['Ashford','Blackwood','Crowley','Dunmore','Elder','Falk','Grimshaw','Hawthorne','Ironwood','Kestrel','Locke','Mercer','North','Oakhart','Pyke','Ravens','Stone','Thorn','Vane','Winter']
-const FIRST_RU=['Аларик','Брам','Корин','Дариан','Эдрик','Фаэлан','Гаррик','Хальдор','Ивор','Йорен','Каэль','Леорик','Марек','Нолан','Орин','Перрин','Рован','Сорен','Торин','Вэнс',
-  'Аэлира','Брин','Кора','Далия','Элара','Фрейя','Гвен','Хелена','Изольда','Йора','Кира','Лира','Мира','Надя','Орла','Петра','Рея','Сера','Талия','Веспер']
-const LAST_RU_M=['Пепельный','Чернолес','Воронов','Дунмор','Старший','Фальк','Мрачный','Терновник','Железнодуб','Сокол','Локк','Мерсер','Северный','Дубосерд','Пайк','Вран','Каменный','Шип','Вэйн','Зимний']
-const LAST_RU_F=['Пепельная','Чернолес','Воронова','Дунмор','Старшая','Фальк','Мрачная','Терновник','Железнодуб','Сокол','Локк','Мерсер','Северная','Дубосерд','Пайк','Вран','Каменная','Шип','Вэйн','Зимняя']
-
-export function generateHeroName(seed,lang='en',gender=null){
-  const n=(seed>>>0)
-  const fIdx=gender==='m'?(n%20):gender==='f'?(20+(n%20)):(n%FIRST_EN.length)
-  const female=fIdx>=20
-  const lIdx=((Math.imul(n,1664525)+1013904223)>>>0)%LAST_EN.length
-  if(lang==='ru')return `${FIRST_RU[fIdx]} ${(female?LAST_RU_F:LAST_RU_M)[lIdx]}`
-  return `${FIRST_EN[fIdx]} ${LAST_EN[lIdx]}`
+// Original atmospheric procedural name generator restored from v0.1.2.x/0.1.3.0
+// (Mulberry32 stream, class-tradition given names + noble/arcane/local houses, no initial alliteration!)
+const GIVEN_RU={
+  soldier_m:'Бренн Торвен Олрик Гаррик Келдар Гуннар Хальвар Годрик Рунар Бранор Альдрик Освин Хадрен Вульфред Эдмар Тормунд Ульф Эдрик Рагнальд Вальтер Годфрид Аларик Роланд Эйрик Райнер Балдуин Арно Герхард Рейнольд Леофрик'.split(' '),
+  ranger_m:'Киран Даррен Рейнар Финн Лоркан Каэл Гленн Эйдан Корвин Тирен Торвен Гаррик Рунар Освин Эдрик'.split(' '),
+  neophyte_m:'Элдрен Маэлор Каэрис Элир Ансельм Сайрен Алерон Лориан Эразен Эстир Годфрид Аларик Роланд Балдуин Арно'.split(' '),
+  ranger_f:'Эйра Ильва Рианна Лиора Нерис Элинн Айла Руна Фрея Энья Изольда Селеста Элеонора Виола Лианор'.split(' '),
+  neophyte_f:'Морвен Ровена Эдит Ренна Эльсбет Бригит Мейра Хильда Мойра Орла Изольда Селеста Летиция Элеонора Элиза Виола Лианор Одетта Эвелина Сибилла'.split(' ')
 }
-export function generateHeroNamePair(seed,gender=null){
-  return {en:generateHeroName(seed,'en',gender),ru:generateHeroName(seed,'ru',gender)}
+const GIVEN_EN={
+  soldier_m:'Brenn Torven Olrik Garrick Keldar Gunnar Halvar Godrik Runar Branor Aldrik Oswin Hadren Wulfred Edmar Tormund Ulf Edric Ragnald Walter Godfrid Alaric Roland Eirik Rainer Baldwin Arno Gerhard Reynold Leofric'.split(' '),
+  ranger_m:'Kiran Darren Reynar Finn Lorcan Kael Glenn Aidan Corvin Tiren Torven Garrick Runar Oswin Edric'.split(' '),
+  neophyte_m:'Eldren Maelor Kaeris Elir Anselm Syren Aleron Lorian Erazen Estir Godfrid Alaric Roland Baldwin Arno'.split(' '),
+  ranger_f:'Eira Ilva Rianna Liora Neris Elinn Ayla Runa Freya Enya Isolde Celeste Eleanor Viola Lianor'.split(' '),
+  neophyte_f:'Morwen Rowena Edith Renna Elsbeth Brigit Meira Hilda Moira Orla Isolde Celeste Leticia Eleanor Eliza Viola Lianor Odette Evelina Sibilla'.split(' ')
+}
+const HOUSES_RU={
+  local:'Харрок Керн Торн Вейр Фенн Рид Брант Эшфорд Хольт Кроу Фаррен Дейл Морн Линн Роуэн Гарт Олден Вейл Элм Ривен Рунвик Грейн'.split(' '),
+  mage:'Вельран Меридор Сильвар Ортис Эльмарис Арвель Илларен Вейлар Тальвер Эннерис'.split(' '),
+  guard:'Вальден Хартвик Фалькен Бернхольт Греймарк Ротвальд Шталь Вестен Эберн Хольм'.split(' '),
+  noble:'Вальмор Ровель Монтрей Варенн Беллар Лаваль Рошен Аркур Корвейн Саврель'.split(' ')
+}
+const HOUSES_EN={
+  local:'Harrok Kern Thorn Weir Fenn Reed Brant Ashford Holt Crow Farren Dale Morn Lynn Rowan Garth Olden Vale Elm Riven Runvik Graine'.split(' '),
+  mage:'Velran Meridor Silvar Ortis Elmaris Arvel Illaren Veilar Talver Enneris'.split(' '),
+  guard:'Walden Hartwik Falken Bernholt Greymark Rotwald Stahl Westen Ebern Holm'.split(' '),
+  noble:'Valmore Rovel Montrey Varenne Bellar Laval Roshen Arcourt Corvein Savrel'.split(' ')
+}
+
+export function generateHeroNamePair(seed,gender=null,baseClass=null){
+  let n=((seed>>>0)^0x7bb11f5e)>>>0
+  const nextInt=(len)=>{
+    n=(n+0x6d2b79f5)>>>0
+    let t=Math.imul(n^(n>>>15),n|1)
+    t^=t+Math.imul(t^(t>>>7),t|61)
+    return Math.floor((((t^(t>>>14))>>>0)/4294967296)*len)
+  }
+  const g=gender||(nextInt(2)===0?'m':'f')
+  const cls=baseClass||(g==='f'?'neophyte':'soldier')
+  const poolKey=g==='f'?(cls==='ranger'?'ranger_f':'neophyte_f'):(cls==='ranger'?'ranger_m':cls==='neophyte'?'neophyte_m':'soldier_m')
+  const gIdx=nextInt(GIVEN_RU[poolKey].length)
+  const givenRu=GIVEN_RU[poolKey][gIdx],givenEn=GIVEN_EN[poolKey][gIdx]
+
+  const housePoolKey=cls==='neophyte'?(nextInt(10)<6?'mage':'local')
+    :cls==='soldier'?(nextInt(10)<5?'guard':'local')
+    :(nextInt(10)<2?'noble':'local')
+  const hRuList=HOUSES_RU[housePoolKey],hEnList=HOUSES_EN[housePoolKey]
+  const validIdx=[]
+  for(let i=0;i<hRuList.length;i++){
+    if(hRuList[i][0]!==givenRu[0]&&hEnList[i][0]!==givenEn[0])validIdx.push(i)
+  }
+  const fIdx=validIdx.length?validIdx[nextInt(validIdx.length)]:nextInt(hRuList.length)
+  const sep=housePoolKey==='noble'?(g==='f'?' де ':' de '):' '
+  const sepRu=housePoolKey==='noble'?' де ':' '
+  const sepEn=housePoolKey==='noble'?' de ':' '
+  return {
+    en:`${givenEn}${sepEn}${hEnList[fIdx]}`,
+    ru:`${givenRu}${sepRu}${hRuList[fIdx]}`
+  }
+}
+export function generateHeroName(seed,lang='en',gender=null,baseClass=null){
+  const pair=generateHeroNamePair(seed,gender,baseClass)
+  return lang==='ru'?pair.ru:pair.en
 }

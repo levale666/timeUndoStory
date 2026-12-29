@@ -21,8 +21,8 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.11'
-const sandboxKey='sandbox_0.1.3.11'
+const version='0.1.3.12'
+const sandboxKey='sandbox_0.1.3.12'
 const UI_ZOOM_KEY='timeUndoStory.uiZoom'
 let uiZoom=1
 try{const z=Number(localStorage.getItem(UI_ZOOM_KEY));if([.85,1,1.15,1.3].includes(z))uiZoom=z}catch{}
@@ -61,7 +61,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.11','0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=['0.1.3.12','0.1.3.11','0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -96,7 +96,7 @@ async function loadCampaign(){
 }
 async function loadSandbox(){
   if(!saveDB)return emptySandbox()
-  const keys=[sandboxKey,'sandbox_0.1.3.10','sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
+  const keys=[sandboxKey,'sandbox_0.1.3.11','sandbox_0.1.3.10','sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
   return new Promise(resolve=>{
     function read(idx){
       try{
@@ -111,6 +111,7 @@ async function loadSandbox(){
                 lv.story=null
                 upgraded=true
               }
+              if(lv.cleared&&lv.revealed===undefined){lv.revealed=true;upgraded=true}
             }
             if(Array.isArray(sb.tavern)&&sb.tavern.some(o=>o.cost===97)){
               rollTavern(sb)
@@ -202,8 +203,8 @@ function sandboxScreen(){
   pendingBranch=null
   mode='sandbox'
   applyStaticTranslations()
-  hideOverlays()
-  show('#backdrop',true)
+  hideOverlays('#sandbox')
+  show('#backdrop',false)
   show('#sandbox',true)
   sandboxUI.render()
 }
@@ -249,8 +250,10 @@ function portrait(el,i){
   el.style.setProperty('--pos',p*50+'%')
   el.style.setProperty('--image','url(assets/'+['heroes','party-0','party-1'][art]+'.webp)')
 }
-function hideOverlays(){
-  for(const item of ['#title','#campaign','#sandbox','#promoteModal','#menu','#hud','#tools','#hurt','#meter','#field','#stop','#flash','#toast','#modal','#growth','#branch','#roster','#settings'])show(item,false)
+function hideOverlays(keep=null){
+  for(const item of ['#title','#campaign','#sandbox','#promoteModal','#menu','#hud','#tools','#hurt','#meter','#field','#stop','#flash','#toast','#modal','#growth','#branch','#roster','#settings']){
+    if(item!==keep)show(item,false)
+  }
 }
 function applyStaticTranslations(){
   document.documentElement.lang=getLang()
@@ -311,7 +314,7 @@ function titleScreen(){
   w=null
   pendingBranch=null
   mode='title'
-  hideOverlays()
+  hideOverlays('#title')
   show('#backdrop',true)
   show('#title',true)
   applyStaticTranslations()
@@ -329,7 +332,7 @@ function campaignScreen(){
   pendingBranch=null
   mode='campaign'
   applyStaticTranslations()
-  hideOverlays()
+  hideOverlays('#campaign')
   show('#backdrop',true)
   show('#campaign',true)
   text('#campTitle',t('campaignTitle'))
@@ -477,7 +480,7 @@ function menu(){
   const isSb=story.mode==='sandbox'
   const rosterList=story.roster||ROSTER
   const picks=options(story)
-  hideOverlays()
+  hideOverlays('#menu')
   show('#backdrop',true)
   show('#menu',true)
   show('#reset',story.layer>0&&picks.length>0)
@@ -664,26 +667,15 @@ function openSettings(fromMode=mode){
     div.textContent=tSb('sandboxSection')
     body.append(div)
 
-    const actRow=document.createElement('div');actRow.className='set-row'
-    const actLbl=document.createElement('span');actLbl.textContent=tSb('levelTag',{n:sandbox.currentLevel})
-    const actCtrls=document.createElement('div');actCtrls.className='set-controls'
-
-    const rrBtn=document.createElement('button');rrBtn.type='button';rrBtn.className='set-btn'
-    rrBtn.textContent=tSb('rerollCurrentMap',{n:sandbox.currentLevel})
-    rrBtn.onclick=()=>{
-      audio.click()
-      sandbox.lastResult=null
-      ensureSandboxLevel(sandbox,sandbox.currentLevel,true)
-      persistSandbox()
-      closeSettings()
-    }
+    const menuRow=document.createElement('div');menuRow.className='set-row'
+    const menuLbl=document.createElement('span');menuLbl.textContent=t('backToMenu')
+    const menuCtrls=document.createElement('div');menuCtrls.className='set-controls'
     const menuBtn=document.createElement('button');menuBtn.type='button';menuBtn.className='set-btn'
     menuBtn.textContent=t('backToMenu')
     menuBtn.onclick=()=>{audio.click();show('#settings',false);titleScreen()}
-
-    actCtrls.append(rrBtn,menuBtn)
-    actRow.append(actLbl,actCtrls)
-    body.append(actRow)
+    menuCtrls.append(menuBtn)
+    menuRow.append(menuLbl,menuCtrls)
+    body.append(menuRow)
 
     const rstRow=document.createElement('div');rstRow.className='set-row'
     const rstLbl=document.createElement('span');rstLbl.textContent=tSb('resetProgressFull')
@@ -692,9 +684,10 @@ function openSettings(fromMode=mode){
     rstBtn.textContent=tSb('resetSandbox')
     rstBtn.onclick=()=>{
       audio.click()
-      show('#settings',false)
-      mode='sandbox'
+      // Open confirmation modal ON TOP of Settings (zero flash, Cancel returns straight to Settings!)
       popup(tSb('confirmReset'),()=>{
+        show('#modal',false)
+        show('#settings',false)
         sandbox=emptySandbox();persistSandbox();sandboxScreen()
       },t('confirmNewStoryYes'),t('cancel'))
     }
@@ -709,9 +702,9 @@ function closeSettings(){
   audio.click()
   show('#settings',false)
   mode=resumeMode||'title'
+  if(mode==='sandbox'){sandboxUI.render();return}
   if(mode==='title')titleScreen()
   else if(mode==='campaign')campaignScreen()
-  else if(mode==='sandbox')sandboxScreen()
   else if(mode==='menu')menu()
 }
 
@@ -991,10 +984,10 @@ function frame(now){
         break
       }
     }
+    updateMeter(now)
     scene.paint(w,lag/interval,dt)
     updateHud()
     frameMs=frameMs*.93+(performance.now()-start)*.07
-    updateMeter(now)
   }else if(mode==='end'){
     const elapsed=now-endTime
     if(elapsed<560)scene.paint(w,.99,dt,elapsed/interval)
@@ -1077,8 +1070,9 @@ function controls(){
   }
   return {...extra,...input,sprint,seek:seek||!!mouse?.attack}
 }
+let modalParentMode=''
 function popup(title,action,yes,no){
-  resumeMode=mode
+  modalParentMode=mode
   mode='dialog';accept=action
   clearInput()
   text('#modal h2',title);text('#confirm',yes);text('#back',no)
@@ -1089,7 +1083,7 @@ function pause(){
 }
 function unpause(){
   show('#modal',false)
-  mode=resumeMode
+  mode=modalParentMode||'title'
   if(mode==='play'){
     measured=prev=performance.now()
     frames=lag=0
@@ -1144,7 +1138,7 @@ $('#reset').onclick=()=>{
     else openChapter(story.chapter||'ch1',true)
   },isSb?tSb('confirmResetLevelYes'):t('confirmResetChapterYes'),t('cancel'))
 }
-$('#back').onclick=()=>resumeMode==='play'?switchHeroCommit():unpause()
+$('#back').onclick=()=>modalParentMode==='play'?switchHeroCommit():unpause()
 $('#confirm').onclick=()=>accept()
 $('#fight').onclick=fight
 $('#stop').onclick=pause

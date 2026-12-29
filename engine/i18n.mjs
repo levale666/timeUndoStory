@@ -335,7 +335,9 @@ export const LOCALES={
       slotFilterClear:'All Slots',
       sandboxSection:'Sandbox',
       rerollCurrentMap:'Reroll Lv. {n} Map',
-      resetProgressFull:'Reset Sandbox Progress'
+      resetProgressFull:'Reset Sandbox Progress',
+      revealedMap:'Map Profile: {type} · {theme} · {enemies} foes (Lv. {levels})',
+      themes:{forest:'Forest',highlands:'Highlands',moor:'Ashlands',crypt:'Dungeon Crypt',labyrinth:'Stone Labyrinth'}
     },
     skills:{
       power:['Heavy Blow',v=>`Melee damage +${v}`],
@@ -680,7 +682,9 @@ export const LOCALES={
       slotFilterClear:'Все слоты',
       sandboxSection:'Песочница',
       rerollCurrentMap:'Пересоздать карту Ур. {n}',
-      resetProgressFull:'Сбросить прогресс песочницы'
+      resetProgressFull:'Сбросить прогресс песочницы',
+      revealedMap:'Профиль карты: {type} · {theme} · Врагов: {enemies} (Ур. {levels})',
+      themes:{forest:'Лес',highlands:'Предгорье',moor:'Пустошь',crypt:'Склеп',labyrinth:'Каменный лабиринт'}
     },
     skills:{
       power:['Сила удара',v=>`Урон в ближнем бою +${v}`],
