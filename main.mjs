@@ -20,8 +20,8 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.3.6'
-const sandboxKey='sandbox_0.1.3.6'
+const version='0.1.3.7'
+const sandboxKey='sandbox_0.1.3.7'
 const stamp=ticks=>clock(ticks)+(getLang()==='ru'?',':'.')+Math.floor(ticks%HZ*10/HZ)
 let scene=null,w,saveDB,campaign,sandbox=null,story,selectedChapter='ch1',choice=0,mode='loading',resumeMode='',accept
 let pressed=new Set(),input={},mouse=null,stick=null,touchAtk=false,queuedUntil=0
@@ -51,7 +51,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=['0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=['0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -86,15 +86,23 @@ async function loadCampaign(){
 }
 async function loadSandbox(){
   if(!saveDB)return emptySandbox()
+  const keys=[sandboxKey,'sandbox_0.1.3.6']
   return new Promise(resolve=>{
-    try{
-      const req=saveDB.transaction('battles').objectStore('battles').get(sandboxKey)
-      req.onsuccess=()=>{
-        if(req.result?.roster?.length)resolve(req.result)
-        else{const fresh=emptySandbox();persistSandbox(fresh);resolve(fresh)}
-      }
-      req.onerror=()=>resolve(emptySandbox())
-    }catch{resolve(emptySandbox())}
+    function read(idx){
+      try{
+        const req=saveDB.transaction('battles').objectStore('battles').get(keys[idx])
+        req.onsuccess=()=>{
+          if(req.result?.roster?.length){
+            if(idx>0)persistSandbox(req.result)
+            return resolve(req.result)
+          }
+          if(idx+1<keys.length)return read(idx+1)
+          const fresh=emptySandbox();persistSandbox(fresh);resolve(fresh)
+        }
+        req.onerror=()=>resolve(emptySandbox())
+      }catch{resolve(emptySandbox())}
+    }
+    read(0)
   })
 }
 function stripSandboxForSave(sb){
@@ -209,6 +217,7 @@ function portrait(el,i){
     el.classList.add('sb-art')
     el.style.setProperty('--pos',(col*(100/3))+'%')
     el.style.setProperty('--posy',(row*100)+'%')
+    el.style.setProperty('--posy-av',row===0?'4%':'84%')
     el.style.setProperty('--image','url(assets/sandbox-portraits.webp)')
     return
   }
@@ -218,7 +227,7 @@ function portrait(el,i){
   el.style.setProperty('--image','url(assets/'+['heroes','party-0','party-1'][art]+'.webp)')
 }
 function hideOverlays(){
-  for(const item of ['#title','#campaign','#sandbox','#promoteModal','#menu','#hud','#hurt','#meter','#field','#stop','#flash','#toast','#modal','#growth','#branch','#roster','#settings'])show(item,false)
+  for(const item of ['#title','#campaign','#sandbox','#promoteModal','#menu','#hud','#tools','#hurt','#meter','#field','#stop','#flash','#toast','#modal','#growth','#branch','#roster','#settings'])show(item,false)
 }
 function applyStaticTranslations(){
   document.documentElement.lang=getLang()
@@ -792,7 +801,7 @@ async function fight(){
   if(story.layer)audio.rewind()
   hideOverlays()
   show('#backdrop',false)
-  for(const s of ['#hud','#field','#stop','#meter','#hurt'])show(s,true)
+  for(const s of ['#hud','#tools','#field','#stop','#meter','#hurt'])show(s,true)
   show('#joystick',matchMedia('(pointer:coarse)').matches)
   portrait($('.avatar'),choice)
   text('.layer span',story.mode==='sandbox'?(tSb('levelBtn',{n:story.sandboxLevel})+' · '+t('layer',{n:w.layer})):t('layer',{n:w.layer}))
