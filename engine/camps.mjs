@@ -3,12 +3,23 @@ import {living,HZ} from './combat.mjs'
 import {selectArm} from './gear.mjs'
 
 const RECOVERY=HZ,MIN_PREVIEW=3*HZ,PREVIEW=8*HZ,SAMPLE=HZ/2
+const CAMP_RADIUS=96
 const alarm=new Set(['fight','investigate','search','report'])
 
 export function campOptions(story,id){
   if(story.won||story.status[id]?.dead)return []
   const after=story.tracks[id]?.length||0
   return (story.camps||[]).filter(c=>c.tick>after)
+}
+
+// A casualty after the latest camp can still be saved from that camp.
+// Mark earlier rescue opportunities without overriding the selected time.
+export function rescueCamp(story,id,camps){
+  const from=story.tracks[id]?.length||0,to=camps.at(-1)?.tick||0
+  const deaths=story.status.map(h=>h?.dead).filter(t=>t>from&&t<=to)
+  if(!deaths.length)return null
+  const first=Math.min(...deaths)
+  return camps.findLast(c=>c.tick<first)?.tick||0
 }
 
 // A gap belongs to one tape. Its owner is absent until the END of the
@@ -47,12 +58,13 @@ function safe(w,p,reach=620,end=false){
 
 function site(w,leader,end=false){
   if(!leader||!safe(w,leader,620,end))return null
-  for(const offset of [0,1,-1,2,-2,3,-3,4]){
-    const angle=leader.angle+offset*Math.PI/4
-    const x=leader.x-54*Math.cos(angle),y=leader.y-54*ISO*Math.sin(angle)
+  // Try the inner circle first, then a wider ring for crowded camps.
+  for(const radius of [54,CAMP_RADIUS])for(let i=0;i<16;i++){
+    const angle=leader.angle+Math.ceil(i/2)*(i%2?1:-1)*Math.PI/8
+    const x=leader.x-radius*Math.cos(angle),y=leader.y-radius*ISO*Math.sin(angle)
     const p=ground(x,y)
     if(dist(p,{x,y})>1||!clearLine(p,leader,12,false)||
-       w.heroes.some(h=>living(h)&&dist(h,p)<38)||!safe(w,p,620,end))continue
+       w.heroes.some(h=>(living(h)||h?.frozen===w.tick)&&dist(h,p)<38)||!safe(w,p,620,end))continue
     return {...p,angle:leader.angle,tick:w.tick,kills:w.kills,leader:leader.id}
   }
   return null
@@ -101,7 +113,7 @@ export function endCamp(w){
 }
 
 export function updateArrivals(w){
-  for(let {h,join} of w.arrivals){
+  for(const {h,join} of w.arrivals){
     if(h.dead)continue
     if(join.after===w.tick){
       h.frozen=w.tick
@@ -111,14 +123,9 @@ export function updateArrivals(w){
     // An earlier intervention can invalidate a previously recorded arrival.
     // Leave that hero at the old endpoint instead of spawning into combat.
     const leader=w.heroes[join.leader]
-    if(!living(leader)||dist(leader,join)>80||w.trail.quiet<RECOVERY||
+    if(!living(leader)||dist(leader,join)>CAMP_RADIUS+1||w.trail.quiet+1<RECOVERY||
        w.kills<join.kills||!quiet(w)||!safe(w,join,selectArm(h).range))continue
-    if(w.heroes.some(other=>living(other)&&dist(other,join)<34)){
-      if(h!==w.player||w.resume!==join.tick)continue
-      const alternate=site(w,leader,true)
-      if(!alternate)continue
-      join={...alternate,after:join.after}
-    }
+    if(w.heroes.some(other=>living(other)&&dist(other,join)<34))continue
     const {x,y,angle}=join
     Object.assign(h,{x,y,px:x,py:y,angle,frozen:0,step:0,cut:false,attack:null,
       target:-1,behind:false,diverted:false,assisting:false,nav:null,pursuit:null})

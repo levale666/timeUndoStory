@@ -133,23 +133,33 @@ function createWorld(story,id,prior,resume,entry=null){
   initCamps(w,entry)
   return w
 }
-// Upgrade unfinished pre-camp recordings lazily, when their menu is opened.
+// Rebuild old lists once per saved timeline, including 141 camps whose
+// position may already be occupied by someone arriving on that same tick.
+const indexed=new WeakSet()
 export function indexCamps(story){
-  if(story.camps||!story.kills||story.won)return
+  if(indexed.has(story)||!story.kills||story.won)return
   const id=story.tracks.findIndex(t=>t?.length)
   if(id<0)return
   const sim=createWorld(story,id,story.tracks,story.ticks)
   sim.keepAfterDeath=true
   while(!sim.finished&&sim.tick<story.ticks)advance(sim)
+  if(story.camps?.at(-1)?.tick===story.ticks&&sim.tick===story.ticks){
+    sim.suspended=true
+    endCamp(sim)
+  }
   story.camps=sim.camps
+  indexed.add(story)
 }
 export function begin(story,id,campTick=0){
   if(!options(story).includes(id))throw Error('Герой недоступен')
+  if(campTick)indexCamps(story)
   const entry=campTick&&campOptions(story,id).find(c=>c.tick===campTick)
+  if(campTick&&!entry)return null
   const w=createWorld(story,id,story.tracks,entry?.tick||story.tracks[id]?.length||0,entry)
   // Reconstruct the canonical prefix through the frame on which this hero was saved.
   while(w.tick<w.resume&&!w.finished) advance(w)
-  if(entry&&(w.player.frozen||w.finished))return begin(story,id)
+  if(entry&&(!living(w.player)||w.finished||w.tick!==campTick||
+     w.tracks[id].joins?.at(-1)?.tick!==campTick))return null
   w.events=[]
   return w
 }
@@ -502,8 +512,10 @@ export function advance(w,input={}){
     if(w.mode==='sandbox')w.sweep=sweepSandbox(w)
     else openChests(w,true)
   }
-  observeCamps(w)
+  // Reserve the positions of recorded arrivals before scouting the next
+  // hero's spot. The same patrol preview now covers every party member.
   if(w.arrivals.length&&!w.won)updateArrivals(w)
+  observeCamps(w)
   if(w.keepAfterDeath){
     for(const u of w.heroes)if(living(u)){
       const ended=w.tick===w.prior[u.id]?.length
