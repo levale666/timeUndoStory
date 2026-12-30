@@ -5,7 +5,8 @@ import {track,nextFrame,append,seal,command,journal,logEnemy} from './history.mj
 import {buildMap,onDuty,visible,scan,patrol} from './company.mjs'
 import {buildSandboxMap} from './sandbox-map.mjs'
 export {WIDTH,HEIGHT,ISO,clamp,dist,ground,currentBiome,unloadLand} from './land.mjs'
-import {outfit,selectArm,weapons,collect,grantRelic,grantSandboxChest} from './gear.mjs'
+import {outfit,selectArm,weapons,collect,grantRelic,grantSandboxChest,sweepSandbox} from './gear.mjs'
+import {campOptions,initCamps,observeCamps,endCamp,updateArrivals} from './camps.mjs'
 import {ROSTER,UNLOCKS,HP_STEP,isUnlocked,unlockedList,evaluateUnlocks,chapterRules,normalizeStory,bonus,namesFor,progress,prime,aura} from './heroes.mjs'
 export {ROSTER,UNLOCKS,HP_STEP,isUnlocked,unlockedList,chapterRules,normalizeStory,learn} from './heroes.mjs'
 import {mend,HZ,heading,living,emit,rest,prepare,disabled,slowed,locked,attack,resolve,updateShots,patient} from './combat.mjs'
@@ -101,12 +102,10 @@ export function rescuersFor(story,heroId){
   if(!at||story.won)return []
   return options(story).filter(i=>i!==heroId&&(story.status[i]?.saved||0)<at)
 }
-export function begin(story,id){
-  if(!options(story).includes(id))throw Error('Герой недоступен')
+function createWorld(story,id,prior,resume,entry=null){
   ensureLayout(story.map)
   useMap(story.map)
   const roster=story.roster||ROSTER
-  const prior=story.tracks
   const heroes=roster.map((desc,i)=>{
     if(!prior[i]?.length&&i!==id)return null
     const p=spawnPoint(story,i)
@@ -125,13 +124,32 @@ export function begin(story,id){
     deaths:story.deaths??Math.max(0,(story.pool||3)-3),peakKills:story.peakKills||0,peakTicks:story.peakTicks||0,
     previous:story.status,pending:false,tick:0,layer:story.layer+1,prior,id,heroes,enemies,chests,actors:[...heroes,...enemies],
     player:heroes[id],kills:0,requiredKills:0,requiredTotal,events:[],shots:[],readers:roster.map((_,i)=>track(prior[i])),tracks:roster.map(()=>track()),ledger:enemies.map(journal),
-    resume:prior[id]?.length||0,finished:false,won:false,suspended:false,hadFuture:false,keepAfterDeath:false}
-  // Imported fights keep their original healing rules through the exact
+    resume,finished:false,won:false,suspended:false,hadFuture:false,keepAfterDeath:false}
+  // Imported fights keep their original healing and armor rules through the exact
   // resume point. Playing from zero immediately adopts the new rules.
   w.legacyTicks=Math.min(story.legacyTicks||0,w.resume)
   w.legacyDollTicks=Math.min(story.legacyDollTicks||0,w.resume)
+  w.legacyArmorTicks=Math.min(story.legacyArmorTicks||0,w.resume)
+  initCamps(w,entry)
+  return w
+}
+// Upgrade unfinished pre-camp recordings lazily, when their menu is opened.
+export function indexCamps(story){
+  if(story.camps||!story.kills||story.won)return
+  const id=story.tracks.findIndex(t=>t?.length)
+  if(id<0)return
+  const sim=createWorld(story,id,story.tracks,story.ticks)
+  sim.keepAfterDeath=true
+  while(!sim.finished&&sim.tick<story.ticks)advance(sim)
+  story.camps=sim.camps
+}
+export function begin(story,id,campTick=0){
+  if(!options(story).includes(id))throw Error('Герой недоступен')
+  const entry=campTick&&campOptions(story,id).find(c=>c.tick===campTick)
+  const w=createWorld(story,id,story.tracks,entry?.tick||story.tracks[id]?.length||0,entry)
   // Reconstruct the canonical prefix through the frame on which this hero was saved.
   while(w.tick<w.resume&&!w.finished) advance(w)
+  if(entry&&(w.player.frozen||w.finished))return begin(story,id)
   w.events=[]
   return w
 }
@@ -156,31 +174,11 @@ export function suspend(w){
 // hero dies or pauses at w.tick, letting longer prior branches play out in the changed battle.
 export function continueBranch(story,w){
   if(!w.player.dead&&!w.suspended)throw Error('Герой продолжает бой')
-  ensureLayout(story.map)
-  useMap(story.map)
   const roster=story.roster||ROSTER
   const prior=roster.map((_,i)=>i===w.id?seal(w.tracks[w.id]):story.tracks[i])
   const previous=roster.map((_,i)=>i===w.id?{...(story.status[i]||{}),build:w.player.build.slice()}:story.status[i])
-  const heroes=roster.map((desc,i)=>{
-    if(!prior[i]?.length)return null
-    const p=spawnPoint(story,i)
-    return unit(i,desc.kind,p.x,p.y,null,story.carryOver?.[i],desc)
-  })
-  const enemies=story.map.jobs.map((job,n)=>raider(job,n,roster.length))
-  const chests=(story.map.chests||[]).map(c=>({...c,opened:0}))
-  const requiredTotal=enemies.filter(e=>!e.optional).length
-  for(const h of heroes)if(h&&h.id!==w.id)h.cut=story.status[h.id]?.cut||false
-  const unlocked=roster.map((_,i)=>isUnlocked(story,i))
-  const sim={mode:story.mode||'campaign',sandboxLevel:story.sandboxLevel||0,roster:story.roster||null,namesEn:story.namesEn||null,
-    chapter:story.chapter||'classic',map:story.map,names:story.names,
-    allowed:story.allowed||null,fallenBefore:story.fallenBefore||null,
-    unlockRules:chapterRules(story),carryOver:story.carryOver||null,
-    pool:unlocked.filter(Boolean).length,unlocked,
-    deaths:story.deaths??Math.max(0,(story.pool||3)-3),peakKills:story.peakKills||0,peakTicks:story.peakTicks||0,
-    previous,originalPrevious:story.status,pending:false,tick:0,layer:story.layer+1,prior,id:w.id,heroes,enemies,chests,actors:[...heroes,...enemies],
-    player:heroes[w.id],kills:0,requiredKills:0,requiredTotal,events:[],shots:[],readers:roster.map((_,i)=>track(prior[i])),tracks:roster.map(()=>track()),ledger:enemies.map(journal),
-    resume:w.resume,finished:false,won:false,suspended:w.suspended,hadFuture:false,keepAfterDeath:true,legacyTicks:w.legacyTicks||0}
-  sim.legacyDollTicks=w.legacyDollTicks||0
+  const sim=createWorld(story,w.id,prior,w.resume)
+  Object.assign(sim,{previous,originalPrevious:story.status,suspended:w.suspended,keepAfterDeath:true})
   const limit=Math.max(w.tick,...prior.map(t=>t?.length||0))+2
   while(!sim.finished&&sim.tick<limit)advance(sim)
   sim.finished=true
@@ -437,7 +435,7 @@ function openChests(w,forceCrypt=false){
     if(c.opened)continue
     let opener=null
     if(forceCrypt&&c.id==='crypt_relic'){
-      opener=w.heroes.find(h=>h&&!h.dead)
+      opener=w.heroes.find(h=>h&&!h.dead&&h.frozen!==-1)
     }else{
       for(const h of w.heroes){
         if(!living(h)||dist(h,c)>96)continue
@@ -454,7 +452,7 @@ function openChests(w,forceCrypt=false){
       if(items.length)upgraded.push(opener.id)
     }else{
       const candidates=w.heroes
-        .filter(h=>h&&!h.dead&&(forceCrypt||!h.frozen))
+        .filter(h=>h&&!h.dead&&h.frozen!==-1&&(forceCrypt||!h.frozen))
         .sort((a,b)=>(a===opener?-1:b===opener?1:dist(a,c)-dist(b,c)))
       for(const h of candidates){
         if(upgraded.length>=2)break
@@ -500,7 +498,12 @@ export function advance(w,input={}){
   collect(w)
   openChests(w,false)
   w.won=w.enemies.every(e=>e.optional||e.dead)
-  if(w.won)openChests(w,true)
+  if(w.won){
+    if(w.mode==='sandbox')w.sweep=sweepSandbox(w)
+    else openChests(w,true)
+  }
+  observeCamps(w)
+  if(w.arrivals.length&&!w.won)updateArrivals(w)
   if(w.keepAfterDeath){
     for(const u of w.heroes)if(living(u)){
       const ended=w.tick===w.prior[u.id]?.length
@@ -542,6 +545,7 @@ export function advance(w,input={}){
 }
 export function canon(w) {
   if(!w.finished)throw Error('Бой продолжается')
+  endCamp(w)
   const prevStatus=w.originalPrevious||w.previous
   // Replaying a recorded casualty never counts the same death twice.
   const losses=w.heroes.filter(h=>h?.dead&&!prevStatus[h.id]?.dead).length
@@ -562,11 +566,13 @@ export function canon(w) {
     ...(w.carryOver?{carryOver:w.carryOver}:{}),
     ...(w.legacyTicks?{legacyTicks:w.legacyTicks}:{}),
     ...(w.legacyDollTicks?{legacyDollTicks:w.legacyDollTicks}:{}),
+    ...(w.legacyArmorTicks?{legacyArmorTicks:Math.min(w.tick,w.legacyArmorTicks)}:{}),
+    camps:w.camps,...(w.sweep?{sweep:w.sweep}:{}),
     previousPool,pool,previousUnlocked:prevUnlocked,unlocked,deaths,peakKills,peakTicks,
     layer:w.layer,tracks:w.tracks.map(seal),ticks:w.tick,won:w.won,kills:w.kills,
     requiredKills:w.requiredKills,requiredTotal:w.requiredTotal,
     chestsOpened:(w.chests||[]).filter(c=>c.opened).map(c=>c.id),
-    status:w.heroes.map(u=>u?{build:u.build,skills:{...u.skills},gear:{...u.gear},bag:(u.bag||[]).slice(),level:u.level,xp:u.xp,dead:u.dead,saved:u.frozen,cut:!!u.frozen&&u.cut,hp:u.hp}:null)}
+    status:w.heroes.map(u=>u&&u.frozen!==-1?{build:u.build,skills:{...u.skills},gear:{...u.gear},bag:(u.bag||[]).slice(),level:u.level,xp:u.xp,dead:u.dead,saved:u.frozen,cut:!!u.frozen&&u.cut,hp:u.hp}:null)}
 }
 export function pose(u,t){
   if(u.dead)return 22+Math.min(3,Math.floor((t-u.dead)/3))

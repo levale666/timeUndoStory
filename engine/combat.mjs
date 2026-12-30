@@ -129,9 +129,11 @@ export function impact(w,source,v,arm,raw,ordinal,origin=source,cleavePass=false
   const buf=bufferAura(w,v)
   const rawArmor=protection(v)+prayerBonus(aura(w,v,'prayer'))+buf.armor
   const flatArmor=arm.pierce?Math.round(rawArmor*(1-arm.pierce)):rawArmor
-  // Armor can stop weak glancing hits (<= flatArmor) completely only when raw <= flatArmor and < 7,
-  // otherwise heavy blows always bleed at least 20% chip damage so flat armor never creates invincibility.
-  const dmg=Math.min(v.hp,amount-flatArmor>0?Math.round(amount)-flatArmor:(amount<=flatArmor&&raw<=6?0:Math.max(1,Math.round(amount*.2))))
+  // Apply the same floor on both sides of the absorption threshold.
+  const floor=raw<=6?0:Math.max(1,Math.round(amount*.2))
+  const net=Math.round(amount)-flatArmor
+  const legacy=w.legacyArmorTicks&&w.tick<=w.legacyArmorTicks&&amount>flatArmor
+  const dmg=Math.min(v.hp,legacy?net:Math.max(floor,net))
   if(!dmg){
     emit(w,'block',v,{from:source.id,angle,shield:false})
     if(!v.hero)witness(w,v,source)

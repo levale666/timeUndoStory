@@ -6,7 +6,8 @@ import {emptySandbox,ensureSandboxLevel,rollTavern,createSandboxStory,applySandb
 import {createSandboxUI,heroClassLabel,sandboxPortraitPosition} from './engine/sandbox-ui.mjs'
 import {LANGUAGES,getLang,setLang,t,tSb,tWeapon,tRole,tHeroClass,tHeroBio,tSkill,tChapterTitle,tChapterDesc,tChapterReward} from './engine/i18n.mjs'
 import {chart} from './engine/chart.mjs'
-import {HZ,ROSTER,TYPES,learn,advance,begin,canon,suspend,continueBranch,rescuersFor,clock,ground,dist,living,options,visible,unloadLand} from './engine/world.mjs'
+import {campOptions} from './engine/camps.mjs'
+import {HZ,ROSTER,TYPES,learn,advance,begin,indexCamps,canon,suspend,continueBranch,rescuersFor,clock,ground,dist,living,options,visible,unloadLand} from './engine/world.mjs'
 import {createScene} from './engine/scene.mjs'
 import * as audio from './engine/sound.mjs'
 
@@ -21,7 +22,7 @@ function toggleMap(){
   $('#map').blur()
 }
 $('#map').onclick=toggleMap
-const version='0.1.4.0'
+const version='0.1.4.1'
 const sandboxKey='sandbox_'+version
 const UI_ZOOM_KEY='timeUndoStory.uiZoom'
 const MODEL_KEY='timeUndoStory.models3d'
@@ -64,7 +65,7 @@ async function loadCampaign(){
     open.onerror=open.onblocked=()=>resolve(emptyCampaign())
     open.onsuccess=()=>{
       saveDB=open.result
-      const chain=[version,'0.1.3.14','0.1.3.13','0.1.3.12','0.1.3.11','0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
+      const chain=[version,'0.1.4.0','0.1.3.14','0.1.3.13','0.1.3.12','0.1.3.11','0.1.3.10','0.1.3.9','0.1.3.8','0.1.3.7','0.1.3.6','0.1.3.5','0.1.3.4','0.1.3.3','0.1.3.2','0.1.3.1','0.1.3.0','0.1.2.4','0.1.2.3','0.1.2.2','0.1.2.1']
       function read(idx){
         const key=chain[idx]
         const req=saveDB.transaction('battles').objectStore('battles').get(key)
@@ -75,6 +76,7 @@ async function loadCampaign(){
               if(!saved.nodes[ch.id])saved.nodes[ch.id]={id:ch.id,completed:false,snapshot:null,snapshotRev:0,parentRev:0,story:null}
               if(saved.nodes[ch.id].story){
                 saved.nodes[ch.id].story=normalizeStory(saved.nodes[ch.id].story)
+                if(idx)saved.nodes[ch.id].story.legacyArmorTicks=saved.nodes[ch.id].story.ticks||0
                 unloadStoryMap(saved.nodes[ch.id].story)
               }
             }
@@ -83,6 +85,7 @@ async function loadCampaign(){
           }
           if(key!==version&&saved?.map?.jobs){
             const migrated=migrateToCampaign(saved)
+            if(migrated.nodes.ch4.story)migrated.nodes.ch4.story.legacyArmorTicks=saved.ticks||0
             persist(migrated)
             return resolve(migrated)
           }
@@ -99,7 +102,7 @@ async function loadCampaign(){
 }
 async function loadSandbox(){
   if(!saveDB)return emptySandbox()
-  const keys=[sandboxKey,'sandbox_0.1.3.14','sandbox_0.1.3.13','sandbox_0.1.3.12','sandbox_0.1.3.11','sandbox_0.1.3.10','sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
+  const keys=[sandboxKey,'sandbox_0.1.4.0','sandbox_0.1.3.14','sandbox_0.1.3.13','sandbox_0.1.3.12','sandbox_0.1.3.11','sandbox_0.1.3.10','sandbox_0.1.3.9','sandbox_0.1.3.8','sandbox_0.1.3.7','sandbox_0.1.3.6']
   return new Promise(resolve=>{
     function read(idx){
       try{
@@ -115,6 +118,7 @@ async function loadSandbox(){
                 upgraded=true
               }
               if(migrateHealingFocus(lv.story))upgraded=true
+              if(idx&&lv.story)lv.story.legacyArmorTicks=lv.story.ticks||0
               if(lv.cleared&&lv.revealed===undefined){lv.revealed=true;upgraded=true}
             }
             if(Array.isArray(sb.tavern)&&sb.tavern.some(o=>o.cost===97)){
@@ -450,9 +454,26 @@ function renderCampaignDetail(){
   }
 }
 
+function renderCampEntry(i){
+  const select=$('#campEntry'),camps=campOptions(story,i).reverse()
+  select.replaceChildren()
+  show('#campRow',!!camps.length)
+  if(!camps.length)return
+  text('#campRow span',t('campChoice'))
+  select.title=t('campHint')
+  for(const c of camps)select.add(new Option(t('camp',{time:stamp(c.tick)}),c.tick))
+  const saved=story.status[i]?.saved
+  select.add(new Option(saved?t('campResume',{time:stamp(saved)}):t('campStart'),0))
+  const rescueAt=rescueHint?.rescuers?.includes(i)&&story.status[rescueHint.fallen]?.dead
+  select.value=String(camps.find(c=>!rescueAt||c.tick<rescueAt)?.tick||0)
+}
 function mark(i,play=true){
   if(!options(story).includes(i))return
   if(play){audio.activate();audio.click()}
+  if(i!==choice||$('#campEntry').dataset.hero!==String(i)){
+    renderCampEntry(i)
+    $('#campEntry').dataset.hero=String(i)
+  }
   choice=i
   if(story.mode==='sandbox'&&story.roster?.[i]){
     const d=story.roster[i],st=d.armorStats||{},wDef=SANDBOX_WEAPONS[d.key]
@@ -479,6 +500,9 @@ function menu(){
   const isSb=story.mode==='sandbox'
   const rosterList=story.roster||ROSTER
   const picks=options(story)
+  if(picks.length)indexCamps(story)
+  show('#campRow',false)
+  delete $('#campEntry').dataset.hero
   hideOverlays('#menu')
   show('#backdrop',true)
   show('#menu',true)
@@ -859,7 +883,17 @@ async function fight(){
   const slow=setTimeout(()=>text('#enterLabel',t('loading')),120)
   clearInput()
   releaseScene()
-  w=begin(story,choice)
+  const campTick=Number($('#campEntry').value)
+  w=begin(story,choice,campTick)
+  if(campTick&&w.resume!==campTick){
+    clearTimeout(slow)
+    w=null
+    mode='menu'
+    $('#campEntry').value='0'
+    $('#fight').disabled=false
+    text('#bio',t('unsafeCamp'))
+    return
+  }
   try{
     scene=await createScene(field,()=>{if(mode==='play')pause()},story.map,useModels?'3d':'sprite')
   }catch(e){
@@ -893,6 +927,10 @@ async function fight(){
   mode='play'
   updateHud()
   if(w.pending)growth()
+  else if(campTick&&w.resume===campTick){
+    popup(t('camp',{time:stamp(w.tick)}),unpause,t('continueBtn'),t('toHeroSelect'))
+    $('#modal').classList.add('at-camp')
+  }
   requestAnimationFrame(frame)
 }
 function doListen(){
@@ -1075,6 +1113,7 @@ function controls(){
 }
 let modalParentMode='',decline=null
 function popup(title,action,yes,no,onBack=null){
+  $('#modal').classList.remove('at-camp')
   decline=onBack
   modalParentMode=mode
   mode='dialog';accept=action
@@ -1214,6 +1253,7 @@ $('#joystick').onpointermove=e=>{if(stick?.id===e.pointerId)dragStick(e)}
 $('#joystick').onpointerup=$('#joystick').onpointercancel=()=>{stick=null;$('#joystick i').style.transform=''}
 window.onkeydown=e=>{
   if(e.altKey||e.metaKey||e.ctrlKey)return
+  if(mode==='menu'&&e.target===$('#campEntry'))return
   if(mode==='growth'){
     if(!e.repeat&&/^Digit[1234]$/.test(e.code))chooseBranch(Number(e.code.slice(-1))-1)
     return

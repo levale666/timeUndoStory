@@ -41,7 +41,7 @@ export function seal(t){
   // slice (not subarray) releases the discarded future, even in mid-run.
   const runs=t.runs.slice(0,2*count)
   if(count)runs[2*count-2]=length
-  return {length,count,values:t.values.slice(0,STRIDE*count),runs}
+  return {length,count,values:t.values.slice(0,STRIDE*count),runs,...(t.joins?{joins:t.joins.slice()}:{})}
 }
 export function command(t,index){
   const flags=t.runs[index*2+1],a=t.values[index*STRIDE+3],b=t.values[index*STRIDE+4]

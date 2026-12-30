@@ -227,6 +227,7 @@ export function createSandboxUI({getSandbox,persistSandbox,onEnterBattle,onOpenS
       const resEl=document.createElement('div');resEl.className='sb-result'
       const head=tSb('resultHead',{level:r.level,type:tSb('archetypes.'+r.archetype)})
       let text=tSb('resultBody',{gold:r.goldEarned,loot:r.lootCount})
+      if(r.afterBattle||r.chests)text+=tSb('resultSweep',{items:r.afterBattle,chests:r.chests})
       if(r.recruited){
         const rName=lang==='ru'?r.recruited.names.ru:r.recruited.names.en
         const rCls=lang==='ru'?BASE_CLASSES[r.recruited.baseClass].ru:BASE_CLASSES[r.recruited.baseClass].en

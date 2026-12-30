@@ -120,7 +120,7 @@ function dropRoll(seed,a,b,salt){
 
 export function drops(u,seed=0,tick=0){
   // Sandbox mode humanoid drop: 25% per humanoid (35% on loot maps, 100% on boss) to drop 1 intact
-  // worn armor piece (+15% weapon drop, 100% on boss). Must be physically picked up to extract!
+  // worn armor piece (+15% weapon drop, 100% on boss).
   if(u.duty?.armorPieces||u.duty?.humanoid||parseSandboxWeapon(u.gear.melee)||parseSandboxWeapon(u.gear.ranged)){
     const bagDrops=[]
     const chance=u.duty?.armorDropChance??.25
@@ -187,11 +187,8 @@ export function grantRelic(w,h){
   if(!h.gear.leather&&!h.gear.mail){h.gear.leather=true;w.events.push({kind:'loot',who:h.id,x:h.x,y:h.y,key:'leather'});return true}
   return false
 }
-// Grant high-tier special loot from a Sandbox chest directly into the opening hero's bag!
-export function grantSandboxChest(w,h,chest){
-  if(!h||h.dead||h.frozen)return []
-  h.bag=h.bag||[]
-  const seed=(w.map.seed^w.tick^h.id*97)>>>0
+function chestItems(w,chest,opener){
+  const seed=(w.map.seed^w.tick^opener*97)>>>0
   const tier=Math.max(1,Math.min(9,chest.tier||2))
   const cat=WEAPON_CATS[seed%WEAPON_CATS.length]
   const slot=ARMOR_SLOTS[(seed>>>4)%ARMOR_SLOTS.length]
@@ -200,13 +197,33 @@ export function grantSandboxChest(w,h,chest){
   wp.id=`chest_w_${chest.id}_${w.tick}`
   const ar=makeArmorItem(slot,weight,tier)
   ar.id=`chest_a_${chest.id}_${w.tick}`
-  h.bag.push(wp,ar)
-  w.events.push({kind:'loot',who:h.id,x:h.x,y:h.y,key:wp.key})
   return [wp,ar]
+}
+export function grantSandboxChest(w,h,chest){
+  if(!h||h.dead||h.frozen)return []
+  const items=chestItems(w,chest,h.id)
+  h.bag=h.bag||[]
+  h.bag.push(...items)
+  w.events.push({kind:'loot',who:h.id,x:h.x,y:h.y,key:items[0].key})
+  return items
+}
+// Keep victory spoils separate from bags, even if the final shot outlived its owner.
+export function sweepSandbox(w){
+  const items=[]
+  for(const u of w.enemies)if(u.dead&&u.loot?.bagDrops?.length){
+    items.push(...u.loot.bagDrops)
+    u.loot.bagDrops=null
+  }
+  const dropped=items.length
+  for(const [i,c] of w.chests.entries())if(!c.opened&&c.label==='sandbox_special'){
+    c.opened=w.tick
+    items.push(...chestItems(w,c,i+1))
+  }
+  return {items,dropped,chests:(items.length-dropped)/2}
 }
 export function collect(w){
   // Resolve in roster order, independent of the controlled character.
-  // In Sandbox mode, dropped armor/weapons ONLY get collected when a hero physically runs near the corpse!
+  // During combat, only a nearby hero can pick up dropped equipment.
   for(const u of w.enemies)if(u.loot){
     for(const h of w.heroes){
       if(!h||h.dead||h.frozen)continue

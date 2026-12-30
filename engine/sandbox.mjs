@@ -451,7 +451,6 @@ export function migrateHealingFocus(story){
 }
 
 // Apply battle results back to Sandbox progression when a Sandbox battle is WON!
-// Only loot physically picked up by heroes on the map (`status[i].bag`) enters the Stash!
 export function applySandboxVictory(sb,wonStory){
   if(!wonStory?.won)return null
   const level=wonStory.sandboxLevel||sb.currentLevel
@@ -473,13 +472,22 @@ export function applySandboxVictory(sb,wonStory){
     // An old recording may belong to another weapon profile. Keep town
     // choices and leave newly earned points free when the player retrained.
     if(sameTraining(hero,desc,wonStory.carryOver?.[i]))hero.skills={...hero.skills,...(st.skills||{})}
-    if(Array.isArray(st.bag)){
-      for(const item of st.bag){
-        sb.stash.push(item)
-        lootExtracted.push(item)
-      }
-    }
+    if(Array.isArray(st.bag))lootExtracted.push(...st.bag)
   })
+  const sweep=wonStory.sweep
+  if(sweep)lootExtracted.push(...sweep.items)
+  // Identical kills on repeated clears can yield the same replay-local id.
+  const ids=new Set(sb.stash.map(item=>item.id))
+  for(const h of sb.roster){
+    ids.add(h.weapon?.id)
+    for(const item of Object.values(h.armor||{}))ids.add(item?.id)
+  }
+  for(const item of lootExtracted){
+    let id=item.id,n=1
+    while(ids.has(id))id=item.id+'_'+n++
+    ids.add(id)
+    sb.stash.push({...item,id})
+  }
 
   // Reward gold
   const goldEarned=meta.goldReward||Math.round(55+level*38)
@@ -508,7 +516,7 @@ export function applySandboxVictory(sb,wonStory){
     level,archetype:meta.archetype,theme:meta.theme,
     goldEarned,lootCount:lootExtracted.length,loot:lootExtracted.slice(0,12),
     recruited:recruited?{names:recruited.names,baseClass:recruited.baseClass,level:recruited.level}:null,
-    leveledUp,firstClear
+    leveledUp,firstClear,afterBattle:sweep?.items.length||0,chests:wonStory.chestsOpened?.length||0
   }
   return sb.lastResult
 }

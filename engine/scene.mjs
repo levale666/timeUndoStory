@@ -541,7 +541,7 @@ export async function createScene(canvas,interrupt,map=null,renderer='3d'){
     const light=lighting(w,cam,t)
     bodies.length=0
     for(const u of w.actors)if(u&&!u.consumed&&(u.hero||visible(w.player,u))){
-      if(u.hero&&u.frozen&&fadeOf(u,t)>=1)continue
+      if(u.hero&&u.frozen&&(u.frozen<0||fadeOf(u,t)>=1))continue
       if(u.x<cam.x-180||u.x>cam.x+cam.w+180||u.y<cam.y-160||u.y>cam.y+cam.h+220)continue
       bodies.push(bodyInfo(u,t,fall))
     }
